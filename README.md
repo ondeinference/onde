@@ -61,6 +61,8 @@ let result = engine.send_message("Hello!").await?;
 println!("{}", result.text);
 ```
 
+`GgufModelConfig::platform_default()` picks a model that fits the device. To load a specific one, fill in `GgufModelConfig` yourself (`model_id`, `files` and a display name), or use a UQFF export: see [model formats](docs/model-formats.md).
+
 ## Docs
 
 [Model formats (GGUF and UQFF)](docs/model-formats.md) · [Image generation](docs/image-generation.md) · [Model licenses](#model-licenses)
