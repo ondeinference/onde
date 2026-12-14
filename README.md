@@ -22,116 +22,68 @@
   <a href="https://github.com/ondeinference/onde-swift">Swift SDK</a> · <a href="https://central.sonatype.com/artifact/com.ondeinference/onde-inference">Kotlin Multiplatform SDK</a> · <a href="https://pub.dev/packages/onde_inference">Flutter SDK</a> · <a href="https://www.npmjs.com/package/@ondeinference/react-native">React Native SDK</a> · <a href="https://www.npmjs.com/package/@ondeinference/web">Web SDK</a> · <a href="https://ondeinference.com">Website</a>
 </p>
 
----
+Onde runs LLMs and image models on the device: chat, streaming and tool calling over GGUF and
+UQFF models, with Metal on Apple platforms and CPU everywhere else. No cloud, no per-call cost, no
+user data leaving the device. Text works in the Swift, Kotlin, Flutter, React Native and web SDKs;
+image generation (FLUX.1 Schnell, desktop-class memory) is Rust only for now.
 
-## What Onde runs
+[Ed](https://github.com/ondeinference/ed) is the agent layer on top. To try downloads, model
+selection or GGUF export before writing app code, use [Onde CLI](https://github.com/ondeinference/onde-cli).
 
-| | What you get |
-|---|---|
-| **Text** | Chat, streaming, tool calling. GGUF and UQFF models, plus in-situ quantization (ISQ). |
-| **Images** | FLUX.1 Schnell, through `features = ["diffusion"]` in Rust. Needs desktop-class memory. |
+## Install
 
-No cloud, no per-call cost, and no user data leaving the device. Metal on Apple platforms, CPU everywhere else.
+```sh
+cargo add onde
+```
 
-Onde runs the models. [Ed](https://github.com/ondeinference/ed), the agent layer above it, turns them into an agent your app can embed.
+For the other platforms use the package linked above: [Swift](https://github.com/ondeinference/onde-swift),
+[Kotlin Multiplatform](https://central.sonatype.com/artifact/com.ondeinference/onde-inference),
+[Flutter](https://pub.dev/packages/onde_inference),
+[React Native](https://www.npmjs.com/package/@ondeinference/react-native),
+[Web](https://www.npmjs.com/package/@ondeinference/web). SDK docs and setup are at
+<https://ondeinference.com/sdk>.
 
-The Swift, Kotlin, Flutter and React Native SDKs cover text. Image generation is Rust only for now.
-
-## In production
-
-Onde is already shipping in real apps on the App Store and Google Play. Chat runs fully on-device, so there is no server round trip and no user data leaving the device. For SDK docs, platform notes, and setup details, see <https://ondeinference.com/sdk>. If you want to test downloads, model selection, or GGUF export before wiring the engine into app code, use [Onde CLI](https://github.com/ondeinference/onde-cli).
-
-**[Siti AI](https://github.com/ondeinference/siti)** is the flagship open reference app — a private, on-device assistant built on Onde, open source under Apache-2.0. Its source is a complete, readable example of wiring the engine into a shipping [Tauri](https://tauri.app) app across macOS, iOS, and Android.
-
-<p align="left">
-  <a href="https://apps.apple.com/se/app/siti-ai/id6780047972"><img src="./assets/badges/app-store.svg" alt="Download Siti AI on the App Store" height="40"></a>
-  <a href="https://play.google.com/store/apps/details?id=ai.siti.Siti"><img src="./assets/badges/google-play.png" alt="Get Siti AI on Google Play" height="40"></a>
-</p>
-
-Onde ships in apps by Seto Elkahfi, distributed by Splitfire AB.
-
-<p align="center">
-  <a href="https://apps.apple.com/se/developer/splitfire-ab/id1831430993"><img src="./assets/badges/app-store.svg" alt="Download on the App Store" height="40"></a>
-  <a href="https://play.google.com/store/apps/dev?id=9116586035310009096"><img src="./assets/badges/google-play.png" alt="Get it on Google Play" height="40"></a>
-  <a href="https://apps.microsoft.com/search/publisher?name=Splitfire%20AB%20Developer&hl=en-US&gl=SE"><img src="./assets/badges/microsoft-store.svg" alt="Get it from Microsoft" height="40"></a>
-  <a href="https://snapcraft.io/publisher/setoelkahfi"><img src="./assets/badges/snap-store.svg" alt="Get it from the Snap Store" height="40"></a>
-  <a href="https://appgallery.huawei.com/app/C119541969"><img src="./assets/badges/appgallery.svg" alt="Explore it on AppGallery" height="40"></a>
-  <a href="https://www.amazon.com/gp/search?index=mobile-apps&field-brandtextbin=Seto+Elkahfi&search-type=ss"><img src="./assets/badges/amazon-appstore.png" alt="Available at Amazon Appstore" height="40"></a>
-</p>
-
----
-
-## Model formats
-
-Onde can load GGUF models and UQFF models through the same chat engine. UQFF is mistral.rs' native pre-quantized format. Point `model_id` at the UQFF export — the repository or local directory holding the shards, `residual.safetensors`, `config.json`, and the tokenizer — and name the first shard (or a shorthand such as `q4k`) in `files`. Use the UQFF repository, not the original unquantized one; the export is self-contained and everything is resolved relative to it.
+## Use it
 
 ```rust
-use onde::inference::{ChatEngine, UqffModelConfig};
+use onde::inference::{ChatEngine, GgufModelConfig};
 
 let engine = ChatEngine::new();
 engine
-    .load_uqff_model(
-        UqffModelConfig {
-            model_id: "mistralrs-community/gemma-4-E4B-it-UQFF".into(),
-            files: vec!["q4k-0.uqff".into()],
-            display_name: "Gemma 4 E4B (UQFF Q4K)".into(),
-            approx_memory: "~2.5 GB (UQFF Q4K)".into(),
-            chat_template: None,
-        },
-        None,
+    .load_gguf_model(
+        GgufModelConfig::platform_default(),
+        Some("You are a helpful assistant.".into()),
         None,
     )
     .await?;
+
+let result = engine.send_message("Hello!").await?;
+println!("{}", result.text);
 ```
 
-For sharded UQFFs, passing the first shard is enough; mistral.rs discovers sibling shards with the same prefix.
+## Docs
 
-## Image generation (feature `diffusion`)
+[Model formats (GGUF and UQFF)](docs/model-formats.md) · [Image generation](docs/image-generation.md) · [Model licenses](#model-licenses)
 
-Off by default, so LLM-only hosts never see image models. FLUX.1 Schnell is a desktop-class model: the download is about 24 GB, and it wants a machine with plenty of unified or GPU memory. It is not for phones. Enable it with `onde = { version = "1.4", features = ["diffusion"] }`. The feature adds FLUX.1 Schnell to the model catalogue (`list_supported_hf_models`) and teaches `hf_cache::download_model` to fetch it with progress callbacks. Generation itself is plain mistral.rs, re-exported as `onde::mistralrs`; Onde adds no engine or wrapper type on top.
+## In production
 
-```rust
-use onde::mistralrs::{
-    DiffusionGenerationParams, DiffusionLoaderType, DiffusionModelBuilder,
-    ImageGenerationResponseFormat,
-};
-use std::path::PathBuf;
-
-let model = DiffusionModelBuilder::new(
-    "black-forest-labs/FLUX.1-schnell",
-    DiffusionLoaderType::FluxOffloaded,
-)
-.build()
-.await?;
-
-let image = model
-    .generate_image(
-        "a lighthouse at dusk, oil painting",
-        ImageGenerationResponseFormat::Url,
-        DiffusionGenerationParams { width: 1024, height: 1024 },
-        Some(PathBuf::from("lighthouse.png")),
-    )
-    .await?;
-```
-
----
+[Siti AI](https://github.com/ondeinference/siti) is the open reference app: a private on-device
+assistant built on Onde, Apache-2.0, running in a [Tauri](https://tauri.app) app on macOS, iOS and
+Android. Get it on the [App Store](https://apps.apple.com/se/app/siti-ai/id6780047972) or
+[Google Play](https://play.google.com/store/apps/details?id=ai.siti.Siti). Onde also ships in the
+other apps by Seto Elkahfi, distributed by Splitfire AB: see the
+[App Store](https://apps.apple.com/se/developer/splitfire-ab/id1831430993),
+[Google Play](https://play.google.com/store/apps/dev?id=9116586035310009096),
+[Microsoft Store](https://apps.microsoft.com/search/publisher?name=Splitfire%20AB%20Developer&hl=en-US&gl=SE) and
+[Snap Store](https://snapcraft.io/publisher/setoelkahfi) listings.
 
 ## License
 
-Onde is dual-licensed under **MIT** and **Apache 2.0**. You may use it under either license at your option.
+Onde is dual-licensed under [MIT](LICENSE-MIT) and [Apache 2.0](LICENSE-APACHE), at your option.
+It builds on [mistral.rs](https://github.com/EricLBuehler/mistral.rs) (MIT),
+[UniFFI](https://github.com/mozilla/uniffi-rs) (MPL-2.0) and [tokio](https://github.com/tokio-rs/tokio) (MIT).
 
-- [MIT License](LICENSE-MIT)
-- [Apache License 2.0](LICENSE-APACHE)
-
-### Dependency attribution
-
-| Dependency | License | Author |
-|---|---|---|
-| [mistral.rs](https://github.com/EricLBuehler/mistral.rs) | MIT | Eric Buehler |
-| [UniFFI](https://github.com/mozilla/uniffi-rs) | MPL-2.0 | Mozilla |
-| [tokio](https://github.com/tokio-rs/tokio) | MIT | Tokio contributors |
-
-### Model licenses
+## Model licenses
 
 Models downloaded by Onde have their own licenses independent of this crate. By using Onde, you are also subject to the license of the model you load:
 
@@ -151,8 +103,6 @@ Models downloaded by Onde have their own licenses independent of this crate. By 
 ² **DeepSeek License v1.0 conditions:** use-based restrictions apply (see Attachment A of the license). Prohibits military use, generation of disinformation, and certain other uses. Governing law is PRC law.
 
 Onde's own license (MIT OR Apache-2.0) is independent of these model licenses. If you build an application on top of Onde, you are responsible for complying with the license of whichever model your users load.
-
----
 
 ## Copyright
 
