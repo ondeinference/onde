@@ -1,0 +1,6 @@
+{
+  "clips": [
+    {"id": "sv-001", "lang": "sv", "path": "sv/001.wav", "reference": "Hej, kan du boka ett möte med Anna på torsdag klockan tre?", "duration_s": 5.1, "speaker": "a", "device": "iPhone 16"},
+    {"id": "en-001", "lang": "en", "path": "en/001.wav", "reference": "Remind me to call the dentist tomorrow at nine thirty.", "duration_s": 4.0, "speaker": "a", "device": "iPhone 16"}
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "speech spike manifest",
+  "type": "object",
+  "required": ["clips"],
+  "properties": {
+    "clips": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "lang", "path", "reference"],
+        "properties": {
+          "id": {"type": "string"},
+          "lang": {"enum": ["sv", "en"]},
+          "path": {"type": "string", "description": "relative to the manifest file"},
+          "reference": {"type": "string", "description": "what was actually said, written out"},
+          "duration_s": {"type": "number"},
+          "speaker": {"type": "string"},
+          "device": {"type": "string"},
+          "notes": {"type": "string"}
+        }
+      }
+    }
+  }
+}

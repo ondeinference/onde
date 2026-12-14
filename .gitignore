@@ -41,3 +41,14 @@ node_modules/
 
 # SDK credentials (build-time secrets)
 .env
+
+# spikes/speech: audio, build products and converted models
+spikes/speech/clips/**/*.wav
+spikes/speech/clips/manifest.json
+spikes/speech/clips/smoke*
+spikes/speech/harness/.build/
+spikes/speech/convert/out/
+spikes/speech/convert/.venv/
+spikes/speech/score/.venv/
+spikes/speech/ios/*.xcodeproj/
+spikes/speech/ios/build/

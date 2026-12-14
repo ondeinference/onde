@@ -1,0 +1,5 @@
+[project]
+name = "kb-whisper-convert"
+version = "0.0.0"
+requires-python = ">=3.11,<3.13"
+dependencies = ["whisperkit @ git+https://github.com/argmaxinc/whisperkittools.git@84f77a83c8f530022ae55fbb1a64b3351ef63c7a", "huggingface_hub"]
