@@ -20,22 +20,140 @@ permissions:
 
 jobs:
   # Cheap ubuntu gate: version agreement, crates.io publishability, tag match.
-  # Blocks the expensive job below so a metadata fault never costs runner time.
+  # Blocks the expensive jobs below so a metadata fault never costs runner time.
   preflight:
     uses: ./.github/workflows/release-preflight.yml
     with:
       tag: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
 
-  build-and-release:
+  # One job per staticlib slice. The nine targets share no build output, and
+  # built one after another on a single runner they took 2h41m of the 2h49m
+  # 1.3.5 release job. Side by side the release waits for the slowest one.
+  build:
+    name: Build ${{ matrix.target }}
     needs: preflight
     runs-on: macos-26
+    timeout-minutes: 60
 
+    strategy:
+      # A failed slice can be re-run on its own with "Re-run failed jobs".
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-ios
+          - target: aarch64-apple-ios-sim
+          - target: aarch64-apple-darwin
+          # tvOS, visionOS and watchOS are tier-3: rustup has no prebuilt std
+          # for them, so the script builds std from source with
+          # `cargo +nightly -Z build-std`. They are not passed to `targets:`.
+          - target: aarch64-apple-tvos
+            nightly: true
+          - target: aarch64-apple-tvos-sim
+            nightly: true
+          - target: aarch64-apple-visionos
+            nightly: true
+          - target: aarch64-apple-visionos-sim
+            nightly: true
+          - target: aarch64-apple-watchos
+            nightly: true
+          - target: aarch64-apple-watchos-sim
+            nightly: true
+
+    # Compiled into the staticlib by build.rs, so only this job needs them.
     env:
       GRESIQ_API_KEY_DEV: ${{ secrets.GRESIQ_API_KEY_DEV }}
       GRESIQ_API_SECRET_DEV: ${{ secrets.GRESIQ_API_SECRET_DEV }}
       GRESIQ_API_KEY_PRODUCTION: ${{ secrets.GRESIQ_API_KEY_PRODUCTION }}
       GRESIQ_API_SECRET_PRODUCTION: ${{ secrets.GRESIQ_API_SECRET_PRODUCTION }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
+
+    steps:
+      - name: Checkout onde
+        uses: actions/checkout@v6
+
+      # Read the channel from rust-toolchain.toml so it is pinned in exactly one
+      # place. Hardcoding it here is what let CI drift onto stable 1.92 while the
+      # dependency tree required 1.94, failing the 1.2.0 release.
+      - name: Read Rust toolchain
+        run: |
+          rust_toolchain="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml | head -n 1)"
+          if [ -z "$rust_toolchain" ]; then
+            echo "::error::Failed to read channel from rust-toolchain.toml"
+            exit 1
+          fi
+          echo "RUST_TOOLCHAIN=${rust_toolchain}" >> "$GITHUB_ENV"
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ !matrix.nightly && matrix.target || '' }}
+
+      - name: Install nightly Rust toolchain with rust-src
+        if: matrix.nightly
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
+      - name: Verify Xcode
+        run: xcodebuild -version
+
+      - name: Build staticlib
+        env:
+          TARGET: ${{ matrix.target }}
+        run: .github/scripts/build-swift-xcframework.sh build "$TARGET"
+
+      - name: Upload staticlib
+        uses: actions/upload-artifact@v7
+        with:
+          name: libonde-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/libonde.a
+          if-no-files-found: error
+          retention-days: 1
+
+  # The host binary that generates the Swift bindings. Runs next to the matrix.
+  bindgen:
+    name: Build uniffi-bindgen
+    needs: preflight
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout onde
+        uses: actions/checkout@v6
+
+      # Read the channel from rust-toolchain.toml so it is pinned in exactly one
+      # place. Hardcoding it here is what let CI drift onto stable 1.92 while the
+      # dependency tree required 1.94, failing the 1.2.0 release.
+      - name: Read Rust toolchain
+        run: |
+          rust_toolchain="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml | head -n 1)"
+          if [ -z "$rust_toolchain" ]; then
+            echo "::error::Failed to read channel from rust-toolchain.toml"
+            exit 1
+          fi
+          echo "RUST_TOOLCHAIN=${rust_toolchain}" >> "$GITHUB_ENV"
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - name: Build uniffi-bindgen
+        run: cargo build --manifest-path uniffi-bindgen/Cargo.toml --release
+
+      - name: Upload uniffi-bindgen
+        uses: actions/upload-artifact@v7
+        with:
+          name: uniffi-bindgen
+          path: target/release/uniffi-bindgen
+          if-no-files-found: error
+          retention-days: 1
+
+  assemble-and-release:
+    needs: [build, bindgen]
+    runs-on: macos-26
+    timeout-minutes: 30
 
     steps:
       - name: Checkout onde
@@ -56,25 +174,42 @@ jobs:
           fi
           echo "RUST_TOOLCHAIN=${rust_toolchain}" >> "$GITHUB_ENV"
 
+      # uniffi-bindgen calls `cargo metadata` to find the crate's uniffi.toml.
       - name: Install stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim,aarch64-apple-darwin
-
-      # tvOS targets are tier-3 — no prebuilt std libs available via rustup.
-      # The build script uses `cargo +nightly -Z build-std` which compiles std
-      # from source using the rust-src component. Do NOT list tvOS in targets:.
-      - name: Install nightly Rust toolchain for tvOS
-        uses: dtolnay/rust-toolchain@nightly
-        with:
-          components: rust-src
 
       - name: Verify Xcode
         run: xcodebuild -version
 
-      - name: Build Swift XCFramework
-        run: .github/scripts/build-swift-xcframework.sh
+      - name: Download staticlibs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: libonde-*
+          path: dist/slices
+
+      - name: Download uniffi-bindgen
+        uses: actions/download-artifact@v8
+        with:
+          name: uniffi-bindgen
+          path: target/release
+
+      # Put each slice where the build would have left it. Artifacts drop the
+      # executable bit, so restore it on the bindgen binary. A slice that is
+      # missing here is reported by the script's own check.
+      - name: Restore build layout
+        run: |
+          for dir in dist/slices/libonde-*; do
+            triple="${dir#dist/slices/libonde-}"
+            mkdir -p "target/$triple/release"
+            mv "$dir/libonde.a" "target/$triple/release/libonde.a"
+          done
+          rm -rf dist/slices
+          chmod +x target/release/uniffi-bindgen
+
+      - name: Assemble Swift XCFramework
+        run: .github/scripts/build-swift-xcframework.sh assemble
 
       # ── Read build outputs ────────────────────────────────────────────────
 

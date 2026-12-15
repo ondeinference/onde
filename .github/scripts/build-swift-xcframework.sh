@@ -1,4 +1,13 @@
 #!/usr/bin/env bash
+# Build the Onde XCFramework for Swift.
+#
+#   build-swift-xcframework.sh                  build every slice, then assemble
+#   build-swift-xcframework.sh build <triple>   build one staticlib slice
+#   build-swift-xcframework.sh assemble         package slices that already exist
+#
+# The release workflow runs `build <triple>` once per target on separate
+# runners, then downloads the slices and runs `assemble`. With no argument the
+# script does both on one machine, which is the local path.
 set -euo pipefail
 
 ROOT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -19,21 +28,111 @@ TVOS_DEPLOYMENT_TARGET="${TVOS_DEPLOYMENT_TARGET:-16.0}"
 VISIONOS_DEPLOYMENT_TARGET="${VISIONOS_DEPLOYMENT_TARGET:-1.0}"
 WATCHOS_DEPLOYMENT_TARGET="${WATCHOS_DEPLOYMENT_TARGET:-9.0}"
 
+TARGETS=(
+  aarch64-apple-ios
+  aarch64-apple-ios-sim
+  aarch64-apple-darwin
+  aarch64-apple-tvos
+  aarch64-apple-tvos-sim
+  aarch64-apple-visionos
+  aarch64-apple-visionos-sim
+  aarch64-apple-watchos
+  aarch64-apple-watchos-sim
+)
+
+usage() {
+  echo "usage: $0 [build <triple> | assemble]" >&2
+  echo "triples: ${TARGETS[*]}" >&2
+  exit 2
+}
+
+# Build one staticlib slice. Only the staticlib is built, to avoid the cdylib
+# link step; the XCFramework consumes .a slices.
+build_slice() {
+  local triple="$1"
+  # tvOS, visionOS and watchOS are tier-3: no prebuilt std, so they need
+  # nightly and -Z build-std (with the rust-src component).
+  local -a cargo=(cargo)
+  local -a build_std=()
+  case "$triple" in
+    aarch64-apple-ios | aarch64-apple-ios-sim)
+      export IPHONEOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET"
+      ;;
+    aarch64-apple-darwin)
+      export MACOSX_DEPLOYMENT_TARGET="$MACOS_DEPLOYMENT_TARGET"
+      ;;
+    aarch64-apple-tvos | aarch64-apple-tvos-sim)
+      export TVOS_DEPLOYMENT_TARGET
+      cargo=(cargo +nightly)
+      build_std=(-Z build-std)
+      ;;
+    aarch64-apple-visionos | aarch64-apple-visionos-sim)
+      export XROS_DEPLOYMENT_TARGET="$VISIONOS_DEPLOYMENT_TARGET"
+      cargo=(cargo +nightly)
+      build_std=(-Z build-std)
+      ;;
+    aarch64-apple-watchos | aarch64-apple-watchos-sim)
+      export WATCHOS_DEPLOYMENT_TARGET
+      cargo=(cargo +nightly)
+      build_std=(-Z build-std)
+      ;;
+    *)
+      echo "error: unknown target '$triple'" >&2
+      usage
+      ;;
+  esac
+  "${cargo[@]}" rustc ${build_std[@]+"${build_std[@]}"} --target "$triple" --release --lib --crate-type staticlib
+}
+
+# Fail before packaging if a slice or the bindgen binary is missing, and name
+# every missing file, so a partial download is not mistaken for a build error.
+require_inputs() {
+  local -a missing=()
+  local triple
+  for triple in "${TARGETS[@]}"; do
+    if [ ! -f "$ROOT_DIR/target/$triple/release/libonde.a" ]; then
+      missing+=("target/$triple/release/libonde.a")
+    fi
+  done
+  if [ ! -x "$BINDGEN" ]; then
+    missing+=("target/release/uniffi-bindgen (missing or not executable)")
+  fi
+  if [ "${#missing[@]}" -gt 0 ]; then
+    echo "error: cannot assemble the XCFramework, missing:" >&2
+    printf '  %s\n' "${missing[@]}" >&2
+    echo "Build a slice with: $0 build <triple>" >&2
+    exit 1
+  fi
+}
+
+MODE="${1:-all}"
+case "$MODE" in
+  build)
+    [ "$#" -eq 2 ] || usage
+    build_slice "$2"
+    echo "Slice: $ROOT_DIR/target/$2/release/libonde.a"
+    exit 0
+    ;;
+  all)
+    [ "$#" -eq 0 ] || usage
+    cargo build --manifest-path uniffi-bindgen/Cargo.toml --release
+    for triple in "${TARGETS[@]}"; do
+      # Subshell: each slice exports its own deployment target.
+      (build_slice "$triple")
+    done
+    ;;
+  assemble)
+    [ "$#" -eq 1 ] || usage
+    ;;
+  *)
+    usage
+    ;;
+esac
+
+require_inputs
+
 rm -rf "$FRAMEWORK_DIR" "$ZIP_PATH" "$CHECKSUM_PATH" "$VERSION_PATH"
 mkdir -p "$DIST_DIR" "$PACKAGE_DIR/Sources/Onde" "$HEADERS_DIR"
-
-cargo build --manifest-path uniffi-bindgen/Cargo.toml --release
-
-# Build staticlibs only. Avoid the cdylib link step; the XCFramework consumes .a slices.
-IPHONEOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" cargo rustc --target aarch64-apple-ios --release --lib --crate-type staticlib
-IPHONEOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" cargo rustc --target aarch64-apple-ios-sim --release --lib --crate-type staticlib
-MACOSX_DEPLOYMENT_TARGET="$MACOS_DEPLOYMENT_TARGET" cargo rustc --target aarch64-apple-darwin --release --lib --crate-type staticlib
-TVOS_DEPLOYMENT_TARGET="$TVOS_DEPLOYMENT_TARGET" cargo +nightly rustc -Z build-std --target aarch64-apple-tvos --release --lib --crate-type staticlib
-TVOS_DEPLOYMENT_TARGET="$TVOS_DEPLOYMENT_TARGET" cargo +nightly rustc -Z build-std --target aarch64-apple-tvos-sim --release --lib --crate-type staticlib
-XROS_DEPLOYMENT_TARGET="$VISIONOS_DEPLOYMENT_TARGET" cargo +nightly rustc -Z build-std --target aarch64-apple-visionos --release --lib --crate-type staticlib
-XROS_DEPLOYMENT_TARGET="$VISIONOS_DEPLOYMENT_TARGET" cargo +nightly rustc -Z build-std --target aarch64-apple-visionos-sim --release --lib --crate-type staticlib
-WATCHOS_DEPLOYMENT_TARGET="$WATCHOS_DEPLOYMENT_TARGET" cargo +nightly rustc -Z build-std --target aarch64-apple-watchos --release --lib --crate-type staticlib
-WATCHOS_DEPLOYMENT_TARGET="$WATCHOS_DEPLOYMENT_TARGET" cargo +nightly rustc -Z build-std --target aarch64-apple-watchos-sim --release --lib --crate-type staticlib
 
 "$BINDGEN" generate   "$ROOT_DIR/target/aarch64-apple-ios/release/libonde.a"   --language swift   --out-dir "$PACKAGE_DIR/Sources/Onde"
 
