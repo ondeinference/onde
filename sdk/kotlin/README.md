@@ -39,7 +39,7 @@ Add to your app's `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("com.ondeinference:onde-inference:0.1.3")
+    implementation("com.ondeinference:onde-inference:1.6.0")
 }
 ```
 
@@ -51,7 +51,7 @@ Add `INTERNET` permission to `AndroidManifest.xml` (required for the initial mod
 
 **Minimum requirements**
 - Android 8.0 (API 26) or higher
-- About 1.1 GB of free storage for the default model (Qwen 2.5 1.5B Q4_K_M)
+- About 1.1 GB of free storage for the default model (Qwen 2.5 Coder 1.5B Q4_K_M)
 
 ---
 
@@ -69,7 +69,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         lifecycleScope.launch {
-            // 1. Load the default model (Qwen 2.5 1.5B on Android, ~941 MB)
+            // 1. Load the default model (Qwen 2.5 Coder 1.5B on Android, ~941 MB)
             //    It downloads from Hugging Face the first time you run it.
             val elapsed = onde.loadDefaultModel(
                 systemPrompt = "You are a helpful, concise assistant."
@@ -137,7 +137,7 @@ lifecycleScope.launch {
 import com.ondeinference.onde.OndeModels
 
 lifecycleScope.launch {
-    // Qwen 2.5 1.5B, the default on Android
+    // Qwen 2.5 Coder 1.5B, the default on Android
     val elapsed = onde.loadModel(
         config = OndeModels.qwen25_1_5b(),
         systemPrompt = "You are a coding assistant."
@@ -208,7 +208,7 @@ storage permissions. `INTERNET` is only needed for the initial download.
 <filesDir>/
 ├── models/
 │   └── hub/
-│       └── models--bartowski--Qwen2.5-1.5B-Instruct-GGUF/
+│       └── models--bartowski--Qwen2.5-Coder-1.5B-Instruct-GGUF/
 │           └── ...
 └── tmp/
 ```

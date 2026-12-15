@@ -41,6 +41,12 @@ WEB_RUST_CARGO = REPO_ROOT / "sdk/web/rust/Cargo.toml"
 WEB_CHANGELOG = REPO_ROOT / "sdk/web/CHANGELOG.md"
 KOTLIN_PROPS = REPO_ROOT / "sdk/kotlin/gradle.properties"
 KOTLIN_CHANGELOG = REPO_ROOT / "sdk/kotlin/CHANGELOG.md"
+# Both READMEs print the Gradle install line, so they carry the version too.
+KOTLIN_READMES = (
+    REPO_ROOT / "sdk/kotlin/README.md",
+    REPO_ROOT / "sdk/kotlin/example/README.md",
+)
+KOTLIN_INSTALL = re.compile(r'(com\.ondeinference:onde-inference:)[^"\s]+')
 SWIFT_CHANGELOG = REPO_ROOT / "sdk/swift/CHANGELOG.md"
 
 # The root changelog is in here so `--check` gates on it like the SDK ones.
@@ -205,6 +211,7 @@ def propagate(version):
             WEB_PACKAGE_LOCK,
             WEB_RUST_CARGO,
             KOTLIN_PROPS,
+            *KOTLIN_READMES,
         )
     }
 
@@ -229,6 +236,18 @@ def propagate(version):
             "VERSION_NAME",
         ),
     )
+
+    for readme in KOTLIN_READMES:
+        write_text(
+            readme,
+            sub_or_raise(
+                before[readme],
+                KOTLIN_INSTALL,
+                r"\g<1>{}".format(version),
+                readme,
+                "Gradle install line",
+            ),
+        )
 
     set_cargo_package_version(RN_RUST_CARGO, version)
     set_cargo_package_version(WEB_RUST_CARGO, version)
@@ -287,6 +306,13 @@ def check(version):
         problems.append("{}: no VERSION_NAME".format(rel(KOTLIN_PROPS)))
     else:
         expect(KOTLIN_PROPS, props.group(1).strip(), "VERSION_NAME")
+
+    for readme in KOTLIN_READMES:
+        install = KOTLIN_INSTALL.search(read_text(readme))
+        if install is None:
+            problems.append("{}: no Gradle install line".format(rel(readme)))
+        else:
+            expect(readme, install.group(0).split(":")[-1], "Gradle install version")
 
     for rust_cargo in (RN_RUST_CARGO, WEB_RUST_CARGO):
         expect(rust_cargo, cargo_package_version(rust_cargo), "[package] version")
