@@ -1,3 +1,7 @@
+## 1.6.1
+
+- No change to the Swift API. The XCFramework is now built with its nine slices in parallel CI jobs. 1.6.1 is the first release published this way.
+
 ## 1.6.0
 
 - No changes to this SDK. The release moves the Rust crate's browser engine to vectoron and adds `@ondeinference/web`, neither of which these bindings use.

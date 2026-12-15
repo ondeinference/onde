@@ -1,3 +1,7 @@
+## 1.6.1
+
+- No changes to this SDK.
+
 ## 1.6.0
 
 - The wasm engine moves to vectoron 0.3, which multiplies quantized weights in integers. In headless browsers on GitHub runners, decoding Qwen2.5-0.5B goes from 1.7 to 3.2 tok/s to 7.4 to 12.2, and reading the prompt from 10 to 11 s to 7 to 10 s. Chrome's peak memory is about 1.3 GB.

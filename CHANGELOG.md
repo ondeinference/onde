@@ -1,3 +1,11 @@
+## 1.6.1
+
+Documentation and release-workflow changes only. The `onde` crate's code and API are unchanged.
+
+* The README is shorter and follows the layout of the other Onde repos. The UQFF and image-generation sections moved to `docs/model-formats.md` and `docs/image-generation.md`; the model license table stays in the README.
+* The Kotlin README, KDoc and example named the Android default "Qwen 2.5 1.5B" and showed install version 0.1.3. They now say Qwen 2.5 Coder 1.5B (Qwen 2.5 Coder 3B on desktop) and the current version. `make verify` now fails if either Kotlin README's install line disagrees with `Cargo.toml`.
+* The Swift release workflow builds the nine staticlib slices in parallel jobs instead of one after another, and assembles them in a final job. The 1.6.0 Swift job ran 3h27m in one job. 1.6.1 is the first release published this way.
+
 ## 1.6.0
 
 The browser engine in the `onde` crate now runs on vectoron instead of candle, and `@ondeinference/web` is on npm.
