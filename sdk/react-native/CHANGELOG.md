@@ -1,3 +1,7 @@
+## 1.6.1
+
+- No changes to this SDK.
+
 ## 1.6.0
 
 - No changes to this SDK. The release moves the Rust crate's browser engine to vectoron and adds `@ondeinference/web`, neither of which these bindings use.
