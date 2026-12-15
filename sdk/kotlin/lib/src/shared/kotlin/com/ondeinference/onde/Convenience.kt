@@ -19,7 +19,7 @@ object OndeSampling {
  * Construct [GgufModelConfig] instances for supported Onde models.
  */
 object OndeModels {
-    /** Platform-appropriate default — Qwen 2.5 1.5B on Android, 3B on macOS. */
+    /** Platform-appropriate default: Qwen 2.5 Coder 1.5B on Android, Qwen 2.5 Coder 3B on macOS. */
     fun default(): GgufModelConfig  = uniffi.onde.defaultModelConfig()
     /** Generic UQFF model config using a base repo/local directory plus UQFF shard names. */
     fun uqff(

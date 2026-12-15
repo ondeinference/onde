@@ -61,7 +61,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 _uiState.update {
                     it.copy(
                         modelState = ModelState.Ready(
-                            name = info.modelName ?: "Qwen 2.5 1.5B",
+                            name = info.modelName ?: "Qwen 2.5 Coder 1.5B",
                             loadTimeSeconds = elapsedSeconds,
                         ),
                     )
