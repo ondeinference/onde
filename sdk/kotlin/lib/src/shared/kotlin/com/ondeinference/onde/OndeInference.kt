@@ -107,8 +107,8 @@ class OndeInference internal constructor(
     /**
      * Load the platform-appropriate default model.
      *
-     * On Android this is **Qwen 2.5 1.5B (GGUF Q4_K_M, ~941 MB)** on CPU.
-     * On JVM/macOS this is **Qwen 2.5 3B (GGUF Q4_K_M, ~1.93 GB)** on Metal.
+     * On Android this is **Qwen 2.5 Coder 1.5B (GGUF Q4_K_M, ~941 MB)** on CPU.
+     * On JVM/macOS this is **Qwen 2.5 Coder 3B (GGUF Q4_K_M, ~1.93 GB)** on Metal.
      *
      * If the model is not already cached locally it will be downloaded from
      * HuggingFace Hub on first call.

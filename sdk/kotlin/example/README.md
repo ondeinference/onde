@@ -1,6 +1,6 @@
 # Onde Chat
 
-A simple Android chat app built with the [Onde Inference](https://ondeinference.com) SDK. It runs Qwen 2.5 1.5B entirely on your phone — no server, no API key, nothing leaves the device.
+A simple Android chat app built with the [Onde Inference](https://ondeinference.com) SDK. It runs Qwen 2.5 Coder 1.5B entirely on your phone, with no server and no API key, and nothing leaves the device.
 
 ---
 
@@ -56,7 +56,7 @@ onde.stream(text).collect { chunk ->
 
 ## Swapping the model
 
-The app loads the platform default (Qwen 2.5 1.5B) via `loadDefaultModel()`. To use a different model, call `loadModel()` with a config instead:
+The app loads the platform default (Qwen 2.5 Coder 1.5B) via `loadDefaultModel()`. To use a different model, call `loadModel()` with a config instead:
 
 ```kotlin
 onde.loadModel(
@@ -82,7 +82,7 @@ By default the app pulls `onde-inference` from Maven Central. If you want to tes
 
 ```kotlin
 // instead of:
-implementation("com.ondeinference:onde-inference:0.1.3")
+implementation("com.ondeinference:onde-inference:1.6.1")
 
 // use:
 implementation(project(":lib"))
