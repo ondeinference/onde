@@ -49,7 +49,25 @@ in a single commit before tagging.**
 | `onde-swift/Package.swift` | CI rewrites the `url:` + `checksum:` automatically |
 | `onde-swift/Sources/Onde/onde.swift` | CI copies the freshly generated UniFFI glue |
 
-### Quick bump commands
+### How a release is actually cut
+
+The table above is what has to agree. `make` does the editing and checks it:
+
+```bash
+git checkout -b release/X.Y.Z development
+make patch                  # or make minor, make major, make custom VERSION=X.Y.Z
+# fill in every "_TODO: describe this release_" stub in the changelogs
+make release-commit         # runs make verify, commits "X.Y.Z"
+# open a PR release/X.Y.Z -> development, get it reviewed and merged
+git checkout main && git merge development --no-ff --no-edit
+make tag                    # tags on main only, refuses a tag that exists
+git push origin main X.Y.Z
+```
+
+`make verify` is the same check CI gates on. It also covers the Kotlin README install lines,
+so a stale version there fails it.
+
+### Quick bump commands (by hand)
 
 ```bash
 # 1. Edit Cargo.toml version (manual)
@@ -421,6 +439,7 @@ All four must match. If any pair diverges, the relevant CI job fails.
 
 | Pitfall | Symptom | Fix |
 |---------|---------|-----|
+| A release job is cancelled with `The job was not acquired by Runner of type hosted even after multiple attempts` | The run shows `cancelled` with no steps, after 30 to 50 minutes. macOS arm64 runners are capacity limited. On 1.6.1, crates.io was cancelled twice and four Swift slices once | `gh run rerun <run-id> --failed` re-runs only the cancelled jobs and keeps the green ones, so a Swift run does not rebuild its finished slices. The Rust workflow checks crates.io first, so a re-run is safe. Check the registry afterwards, not only the run |
 | Forgot to bump `pubspec.yaml` | Dart CI fails: "Tag '0.1.3' does not match pubspec.yaml version '0.1.2'" | Bump `sdk/dart/pubspec.yaml`, amend commit, re-tag |
 | Forgot to bump `sdk/react-native/package.json` | npm CI fails: "Tag '0.1.3' does not match package.json version '0.1.2'" | Bump `sdk/react-native/package.json`, amend commit, re-tag |
 | Forgot to bump `sdk/react-native/rust/Cargo.toml` | npm SDK's Rust bridge crate version drifts from the main crate | Bump `sdk/react-native/rust/Cargo.toml`, then `cargo check` at the repo root to refresh `Cargo.lock` |
@@ -576,7 +595,7 @@ Developer merges feature → development → main (--no-ff) then tags
   │     ~2 min (dry-run + publish to crates.io)                          │
   │                                                                      │
   ├─── release-sdk-swift.yml fires ──────────────────────────────────────┤
-  │     ~15 min (XCFramework build)                                      │
+  │     nine slices in parallel, ~25 to 30 min each; hours if queued    │
   │     Creates GitHub Release on onde                                   │
   │     Pushes commit + tag to onde-swift                                │
   │          │                                                           │
