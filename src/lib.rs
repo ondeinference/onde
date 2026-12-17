@@ -15,6 +15,7 @@
 //! - `hf_cache` — HuggingFace Hub cache inspection, repair, and model
 //!   download with a framework-agnostic progress-callback API.
 //! - `pulse` — usage telemetry.
+//! - `speech` — speech-to-text behind the `speech` feature, Apple Silicon macOS only.
 //! - [`inference`] — Text: the chat inference engine, UniFFI FFI wrapper, model
 //!   metadata, and HuggingFace token resolution.
 //! - Image generation — FLUX.1 Schnell behind the `diffusion` feature, run
@@ -79,6 +80,8 @@ pub mod hf_cache;
 pub mod inference;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pulse;
+#[cfg(onde_speech)]
+pub mod speech;
 #[cfg(onde_web)]
 pub mod web_store;
 

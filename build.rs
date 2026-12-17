@@ -20,6 +20,16 @@ fn main() {
         println!("cargo:rustc-cfg=onde_web");
     }
 
+    // `onde_speech` is the `speech` feature on a target it supports.
+    println!("cargo:rustc-check-cfg=cfg(onde_speech)");
+    if std::env::var_os("CARGO_FEATURE_SPEECH").is_some()
+        && cfg_os == "macos"
+        && cfg_arch == "aarch64"
+    {
+        println!("cargo:rustc-cfg=onde_speech");
+        build_speech_bridge();
+    }
+
     // SDK credentials
     // Load .env from the onde crate root so pulse/client.rs can read these
     // through option_env!(). Consumer apps do not set them. They belong to
@@ -90,4 +100,45 @@ fn main() {
             );
         }
     }
+}
+
+/// Builds `speech-bridge/` (Swift) into a static library and links it.
+fn build_speech_bridge() {
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set");
+    let package = std::path::Path::new(&manifest_dir).join("speech-bridge");
+    let scratch = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR not set"))
+        .join("speech-bridge");
+
+    let swift = |extra: &[&str]| {
+        let output = std::process::Command::new("swift")
+            .args([
+                "build",
+                "-c",
+                "release",
+                "--arch",
+                "arm64",
+                "--package-path",
+            ])
+            .arg(&package)
+            .arg("--scratch-path")
+            .arg(&scratch)
+            .args(extra)
+            .stderr(std::process::Stdio::inherit())
+            .output()
+            .expect("the `speech` feature needs Xcode's `swift` on PATH");
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert!(output.status.success(), "swift build failed:\n{stdout}");
+        stdout
+    };
+
+    swift(&[]);
+    let products = swift(&["--show-bin-path"]);
+
+    println!("cargo:rerun-if-changed=speech-bridge/Sources");
+    println!("cargo:rerun-if-changed=speech-bridge/Package.swift");
+    println!("cargo:rerun-if-changed=speech-bridge/Package.resolved");
+    println!("cargo:rustc-link-search=native={}", products.trim());
+    println!("cargo:rustc-link-lib=static=SpeechBridge");
+    // Reaches only onde's own tests and examples. Apps add their own; see src/speech.rs.
+    println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
 }

@@ -52,6 +52,7 @@ jobs:
             rust:
               - "src/**"
               - "build.rs"
+              - "speech-bridge/**"
               - "Cargo.toml"
               - "Cargo.lock"
               - "rust-toolchain.toml"
@@ -193,6 +194,7 @@ jobs:
       - run: cargo test --lib
       - run: cargo clippy --all-targets --features diffusion -- -D warnings
       - run: cargo test --lib --features diffusion
+      - run: cargo clippy --all-targets --features speech -- -D warnings
 
   check-macos-intel:
     name: Check (macOS x86_64)

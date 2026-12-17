@@ -41,3 +41,4 @@ node_modules/
 
 # SDK credentials (build-time secrets)
 .env
+/speech-bridge/.build/

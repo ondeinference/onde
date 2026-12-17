@@ -63,6 +63,17 @@ println!("{}", result.text);
 
 `GgufModelConfig::platform_default()` picks a model that fits the device. To load a specific one, fill in `GgufModelConfig` yourself (`model_id`, `files` and a display name), or use a UQFF export: see [model formats](docs/model-formats.md).
 
+## Speech to text
+
+On Apple Silicon Macs, the Rust crate can also transcribe speech with Parakeet TDT 0.6B v3. Turn on the `speech` feature, then pass 16 kHz mono `f32` samples:
+
+```rust,ignore
+let transcriber = onde::speech::SpeechTranscriber::load().await?;
+let text = transcriber.transcribe(samples).await?;
+```
+
+Building it needs Xcode. Set `MACOSX_DEPLOYMENT_TARGET=14.0` or later when you build your app, or it won't launch; the [module docs](src/speech.rs) give the other way. The first load downloads about 460 MB.
+
 ## Docs
 
 [Model formats (GGUF and UQFF)](docs/model-formats.md) · [Image generation](docs/image-generation.md) · [Model licenses](#model-licenses)
@@ -99,10 +110,13 @@ Models downloaded by Onde have their own licenses independent of this crate. By 
 | Qwen 3 8B (GGUF Q4_K_M) | ~5 GB | [Apache 2.0](https://huggingface.co/Qwen/Qwen3-8B/blob/main/LICENSE) | ✅ |
 | Qwen 3 14B (GGUF Q4_K_M) | ~8.4 GB | [Apache 2.0](https://huggingface.co/Qwen/Qwen3-14B/blob/main/LICENSE) | ✅ |
 | DeepSeek Coder 6.7B Instruct (GGUF Q4_K_M) | ~3.8 GB | [DeepSeek License v1.0](https://huggingface.co/deepseek-ai/deepseek-coder-6.7b-instruct/blob/main/LICENSE) | ✅ with conditions² |
+| Parakeet TDT 0.6B v3 (Core ML, `speech` feature) | ~460 MB | [CC BY 4.0](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | ✅ with attribution³ |
 
 ¹ **Qwen Community License conditions:** no training of competing models, attribution required, no misrepresentation of origin. Organisations with more than 100 million monthly active users must obtain a separate commercial licence from Alibaba Cloud.
 
 ² **DeepSeek License v1.0 conditions:** use-based restrictions apply (see Attachment A of the license). Prohibits military use, generation of disinformation, and certain other uses. Governing law is PRC law.
+
+³ **CC BY 4.0:** credit NVIDIA for the Parakeet model in your app or its documentation.
 
 Onde's own license (MIT OR Apache-2.0) is independent of these model licenses. If you build an application on top of Onde, you are responsible for complying with the license of whichever model your users load.
 

@@ -1,3 +1,7 @@
+## Unreleased
+
+* New `speech` feature: speech-to-text with Parakeet TDT 0.6B v3 on Apple Silicon macOS, as `onde::speech::SpeechTranscriber`. It takes 16 kHz mono `f32` samples and returns text. Building it needs Xcode, and apps must set `MACOSX_DEPLOYMENT_TARGET` to 14.0 or later or add the Swift runtime rpath. Rust only for now; the SDKs don't expose it.
+
 ## 1.6.1
 
 Documentation and release-workflow changes only. The `onde` crate's code and API are unchanged.
