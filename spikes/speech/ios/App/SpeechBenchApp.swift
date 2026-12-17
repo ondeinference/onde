@@ -17,7 +17,7 @@ final class Runner: ObservableObject {
 
     let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
 
-    func append(_ s: String) { log += s + "\n" }
+    func append(_ s: String) { log += s + "\n"; print(s) }
 
     /// `background`: keep an audio session alive and wait 10 s so the user can leave the app
     /// while load and transcription run. Findings go to the `bg` field of each row.
@@ -76,6 +76,7 @@ struct ContentView: View {
     @StateObject private var runner = Runner()
     @State private var backend = "parakeet"
     @State private var background = false
+    @State private var didAutorun = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -86,6 +87,15 @@ struct ContentView: View {
             Button(runner.running ? "Running…" : "Run manifest") {
                 Task { await runner.run(backend: backend, background: background) }
             }.disabled(runner.running).buttonStyle(.borderedProminent)
+                .task {
+                    // Device runs from the command line: launch with `--autorun <backend>`.
+                    let a = CommandLine.arguments
+                    if !didAutorun, let i = a.firstIndex(of: "--autorun"), i + 1 < a.count {
+                        didAutorun = true
+                        backend = a[i + 1]
+                        await runner.run(backend: backend, background: false)
+                    }
+                }
             ScrollView { Text(runner.log).font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading) }
         }.padding()
     }

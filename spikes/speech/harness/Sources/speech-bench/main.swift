@@ -58,6 +58,8 @@ for clip in manifest.clips {
             "footprint_before_mb": .n(Double(footprintBefore) / 1_048_576),
             "footprint_loaded_mb": .n(Double(footprintLoaded) / 1_048_576),
             "peak_mb": .n(Double(Metrics.peakFootprintBytes()) / 1_048_576),
+            "resident_mb": .n(Double(Metrics.residentBytes()) / 1_048_576),
+            "footprint_now_mb": .n(Double(Metrics.footprintBytes()) / 1_048_576),
             "duration_s": .n(clip.durationS ?? 0),
         ]
         out.write(try encoder.encode(row))
