@@ -25,6 +25,7 @@ Onde is an **on-device AI inference SDK family** (LLM chat and, in Rust behind `
 onde/
 ├── src/
 │   ├── lib.rs                    # Crate root — uniffi::setup_scaffolding!()
+│   ├── speech.rs             # SpeechTranscriber (feature `speech`, Apple Silicon macOS)
 │   ├── hf_cache.rs               # HuggingFace Hub cache: list, download, delete, diagnose, repair
 │   └── inference/
 │       ├── mod.rs                # Module exports + top-level re-exports
@@ -53,6 +54,7 @@ onde/
 ├── .cargo/config.toml            # Target-specific rustflags (fp16, linker overrides)
 ├── Cargo.toml                    # Workspace root (members: ., uniffi-bindgen, sdk/dart/rust, sdk/react-native/rust) + platform-conditional mistralrs deps
 ├── Cargo.lock                    # The workspace lockfile; one target/ at the repo root serves every member (sdk/web/rust has its own)
+├── speech-bridge/            # Swift package (FluidAudio) that build.rs compiles for `speech`
 ├── build.rs                      # tvOS ___chkstk_darwin assembly stub
 ├── scripts/
 │   └── tvos_chkstk.s             # No-op arm64 stub for missing tvOS symbol
