@@ -1,0 +1,36 @@
+name: SpeechBenchApp
+options:
+  bundleIdPrefix: com.ondeinference.spike
+  deploymentTarget:
+    iOS: "26.0"
+packages:
+  SpeechBench:
+    path: ../harness
+targets:
+  SpeechBenchApp:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: SpeechBench
+        product: SpeechBench
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Speech Bench
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        NSMicrophoneUsageDescription: Records short clips to measure on-device transcription.
+        NSSpeechRecognitionUsageDescription: Compares Apple's transcriber with the other models.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        DEVELOPMENT_TEAM: ""   # set locally; do not commit a team id
+        GENERATE_INFOPLIST_FILE: NO
+schemes:
+  SpeechBenchApp:
+    build:
+      targets:
+        SpeechBenchApp: all

@@ -1,0 +1,5 @@
+[project]
+name = "speech-score"
+version = "0.0.0"
+requires-python = ">=3.11"
+dependencies = ["jiwer==4.0.0"]
