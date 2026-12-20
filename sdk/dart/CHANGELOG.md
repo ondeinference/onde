@@ -1,3 +1,7 @@
+## 1.7.0
+
+- No changes to this SDK. The release adds the Rust-only `speech` feature, which these bindings do not expose.
+
 ## 1.6.1
 
 - No changes to this SDK.

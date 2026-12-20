@@ -1,3 +1,7 @@
+## 1.7.0
+
+- No changes to this SDK. The release adds the Rust-only `speech` feature, which the Kotlin bindings do not expose.
+
 ## 1.6.1
 
 - No API change. The README, KDoc and example now name the correct default models (Qwen 2.5 Coder 1.5B on Android, Qwen 2.5 Coder 3B on desktop) and show the current install version.

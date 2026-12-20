@@ -1,3 +1,7 @@
+## 1.7.0
+
+- No changes to this SDK. The release adds the Rust-only `speech` feature, which the Swift package does not expose.
+
 ## 1.6.1
 
 - No change to the Swift API. The XCFramework is now built with its nine slices in parallel CI jobs. 1.6.1 is the first release published this way.
