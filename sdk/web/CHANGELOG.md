@@ -1,3 +1,7 @@
+## 1.7.0
+
+- No changes to this SDK. The `speech` feature is for Apple Silicon Macs and is not part of the browser build.
+
 ## 1.6.1
 
 - No changes to this SDK.

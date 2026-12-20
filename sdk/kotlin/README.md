@@ -39,7 +39,7 @@ Add to your app's `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("com.ondeinference:onde-inference:1.6.1")
+    implementation("com.ondeinference:onde-inference:1.7.0")
 }
 ```
 
