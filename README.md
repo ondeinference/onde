@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/onde-inference-logo.svg" alt="Onde Inference" width="96">
+  <img src="./assets/onde-inference-logo.png" alt="Onde Inference" width="96">
 </p>
 
 <h1 align="center">Onde Inference</h1>
