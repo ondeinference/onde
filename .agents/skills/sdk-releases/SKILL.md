@@ -67,6 +67,12 @@ git push origin main X.Y.Z
 `make verify` is the same check CI gates on. It also covers the Kotlin README install lines,
 so a stale version there fails it.
 
+`make tag` refuses to run unless the checked-out branch is literally named `main`. If you merge in a
+throwaway worktree (a branch like `release-main-X.Y.Z` cut from `origin/main`), run `make verify`,
+then `git tag X.Y.Z` by hand and push `HEAD:main` and the tag. `make tag` is only a guard, and it is
+the only check you skip. On macOS `sed -i` needs an empty suffix (`sed -i '' ...`) when you patch a
+changelog stub from the shell.
+
 ### Quick bump commands (by hand)
 
 ```bash
