@@ -16,9 +16,16 @@ default = []
 # Image generation through mistral.rs' own diffusion pipeline. Off by default:
 # Ed and other LLM-only hosts never see diffusion models in the catalogue.
 diffusion = []
+# Speech-to-text (Parakeet) on Apple Silicon macOS. Building it needs Xcode, and
+# the module is empty on every other target.
+speech = []
 
 [package.metadata.docs.rs]
 features = ["diffusion"]
+
+[[example]]
+name = "transcribe"
+required-features = ["speech"]
 
 [workspace]
 resolver = "2"

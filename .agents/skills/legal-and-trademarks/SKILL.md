@@ -120,6 +120,7 @@ Onde downloads AI models from HuggingFace at runtime. These models carry their o
 | Qwen 2.5 Coder 1.5B | `Qwen/Qwen2.5-Coder-1.5B-Instruct` | Qwen Community License | ✅ Allowed with conditions |
 | Qwen 2.5 Coder 3B | `Qwen/Qwen2.5-Coder-3B-Instruct` | Qwen Community License | ✅ Allowed with conditions |
 | Qwen 2.5 Coder 7B | `Qwen/Qwen2.5-Coder-7B-Instruct` | Qwen Community License | ✅ Allowed with conditions |
+| Parakeet TDT 0.6B v3 (`speech`) | `nvidia/parakeet-tdt-0.6b-v3` | CC BY 4.0 | ✅ Allowed with attribution |
 
 ### Key Qwen Community License restrictions
 
