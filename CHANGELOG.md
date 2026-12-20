@@ -1,3 +1,13 @@
+## 1.7.0
+
+New `speech` feature: speech-to-text on Apple Silicon Macs, in the Rust crate.
+
+* `onde::speech::SpeechTranscriber` runs NVIDIA Parakeet TDT 0.6B v3 through FluidAudio on Core ML. It takes 16 kHz mono `f32` samples and returns text. Transcription is batch only, with no streaming yet. The model (about 460 MB) downloads on first load.
+* On an M-series Mac, loading takes 21 to 24 s, and a 7 to 16 s Swedish clip transcribes in 0.13 to 0.18 s. English and Swedish were checked.
+* Building the feature needs Xcode. An app that depends on `onde` with `speech` must set `MACOSX_DEPLOYMENT_TARGET` to 14.0 or later, or add `cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift` in its own `build.rs`. Without one of them the binary aborts at start.
+* Parakeet is licensed CC BY 4.0. The README credits NVIDIA in the model license table.
+* Rust only for now. The Swift, Kotlin, Dart, React Native and web SDKs do not expose it, and the feature is off by default, so existing builds are unchanged.
+
 ## 1.6.1
 
 Documentation and release-workflow changes only. The `onde` crate's code and API are unchanged.
