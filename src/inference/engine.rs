@@ -133,6 +133,8 @@ struct LoadedModel {
     system_prompt: Option<String>,
     /// Sampling parameters for generation.
     sampling: SamplingConfig,
+    /// How long loading took, for a model-load event that has to be sent late.
+    load_ms: u64,
 }
 
 /// An entry in the conversation history (internal only).
@@ -178,6 +180,8 @@ pub struct ChatEngine {
     /// Device-declared ISO 3166-1 alpha-2 country for the public Pulse globe
     /// (spec 0008). `None` writes no geography.
     pulse_country: Option<String>,
+    /// The (app id, model id) pairs whose model-load event has been sent.
+    reported_loads: std::sync::Mutex<HashSet<(Option<String>, String)>>,
 }
 
 #[cfg(onde_native)]
@@ -202,6 +206,7 @@ impl ChatEngine {
             pulse: std::sync::OnceLock::new(),
             onde_app_id,
             pulse_country: None,
+            reported_loads: std::sync::Mutex::new(HashSet::new()),
         }
     }
 
@@ -217,13 +222,38 @@ impl ChatEngine {
         self
     }
 
+    /// The telemetry client for an event happening now: `None` while the host
+    /// has telemetry off, and under the app id the host last set.
+    fn pulse(&self) -> Option<crate::pulse::PulseClient> {
+        if crate::pulse::PulseClient::switched_off() {
+            // Returning before the client is built leaves it buildable when
+            // telemetry is turned back on.
+            log::debug!("ChatEngine: pulse telemetry is off");
+            return None;
+        }
+        let client = self.built_pulse()?.clone();
+        Some(match crate::pulse::app_id_override() {
+            Some(app_id) => client.for_app(app_id),
+            None => client,
+        })
+    }
+
+    /// Note that `pulse`'s app has this model's load event, and say whether it
+    /// was missing until now.
+    fn claim_load_report(&self, pulse: &crate::pulse::PulseClient, model_id: &str) -> bool {
+        self.reported_loads
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert((pulse.app_id().map(str::to_string), model_id.to_string()))
+    }
+
     /// Lazily initialise the pulse telemetry client.
     ///
     /// The underlying GresIQ SDK creates a `reqwest::Client`, which needs
     /// a Tokio runtime.  `ChatEngine::new()` is called from a sync UniFFI
     /// constructor where no runtime exists yet, so we defer creation to the
     /// first async call site (e.g. `load_gguf_model` or `send_message`).
-    fn pulse(&self) -> Option<&crate::pulse::PulseClient> {
+    fn built_pulse(&self) -> Option<&crate::pulse::PulseClient> {
         self.pulse
             .get_or_init(|| {
                 let environment = Self::pulse_environment();
@@ -249,8 +279,8 @@ impl ChatEngine {
                     Some(_) => log::info!(
                         "ChatEngine: pulse telemetry enabled (environment={environment})"
                     ),
-                    None if crate::pulse::PulseClient::disabled_by_env() => {
-                        log::info!("ChatEngine: pulse telemetry disabled by ONDE_DISABLE_PULSE")
+                    None if crate::pulse::PulseClient::switched_off() => {
+                        log::info!("ChatEngine: pulse telemetry disabled by the host app")
                     }
                     None => log::info!(
                         "ChatEngine: pulse telemetry disabled \
@@ -452,11 +482,13 @@ impl ChatEngine {
                 history: Vec::new(),
                 system_prompt,
                 sampling,
+                load_ms: elapsed.as_millis() as u64,
             })
         };
         drop(old_model); // free old weights outside the lock
 
         if let Some(pulse) = self.pulse() {
+            self.claim_load_report(&pulse, &pulse_model_id);
             pulse
                 .record_model_loaded(pulse_model_id, pulse_model_name, elapsed.as_millis() as u64)
                 .await;
@@ -610,11 +642,13 @@ impl ChatEngine {
                 history: Vec::new(),
                 system_prompt,
                 sampling,
+                load_ms: elapsed.as_millis() as u64,
             })
         };
         drop(old_model);
 
         if let Some(pulse) = self.pulse() {
+            self.claim_load_report(&pulse, &pulse_model_id);
             pulse
                 .record_model_loaded(pulse_model_id, pulse_model_name, elapsed.as_millis() as u64)
                 .await;
@@ -822,6 +856,7 @@ impl ChatEngine {
             history: Vec::new(),
             system_prompt,
             sampling,
+            load_ms: elapsed.as_millis() as u64,
         });
 
         Ok(elapsed)
@@ -1165,7 +1200,7 @@ impl ChatEngine {
         let user_msg_clone = user_message.clone();
         // Cloning the pulse client is a pointer bump (Arc-backed reqwest
         // client), so the task owns one rather than borrowing the engine.
-        let pulse = self.pulse().cloned();
+        let pulse = self.pulse();
 
         tokio::task::spawn(async move {
             // `model` is an `Arc<Model>` moved into this task, so it's owned.
@@ -1506,15 +1541,27 @@ impl ChatEngine {
         tools: &[ToolDefinition],
         sampling: Option<SamplingConfig>,
     ) -> Result<CompletionResult, InferenceError> {
-        let (model, request) = {
+        let (model, request, model_id, model_name, load_ms) = {
             let guard = self.inner.lock().await;
             let loaded = guard.as_ref().ok_or(InferenceError::NoModelLoaded)?;
             let sampling = sampling.as_ref().unwrap_or(&loaded.sampling);
+            let (model_id, model_name) = match &loaded.config {
+                LoadedModelConfig::Gguf(c) => (c.model_id.clone(), c.display_name.clone()),
+                LoadedModelConfig::Uqff(c) => (c.model_id.clone(), c.display_name.clone()),
+                #[cfg(target_os = "macos")]
+                LoadedModelConfig::Isq(c) => (c.model_id.clone(), c.display_name.clone()),
+            };
             (
                 loaded.model.clone(),
                 build_turns_request(&turns, tools, sampling),
+                model_id,
+                model_name,
+                loaded.load_ms,
             )
         };
+        // Taken before inference, so a sign-out while the model is busy can't
+        // move this reply to the next account.
+        let pulse = self.pulse();
 
         log::info!(
             "ChatEngine: complete START — {} turns, {} tools",
@@ -1522,15 +1569,27 @@ impl ChatEngine {
             tools.len()
         );
         let start = std::time::Instant::now();
-        let response =
-            model
-                .send_chat_request(request)
-                .await
-                .map_err(|e| InferenceError::Inference {
-                    reason: e.to_string(),
-                })?;
+        let response = model.send_chat_request(request).await;
         let elapsed = start.elapsed();
 
+        let answered = matches!(&response, Ok(response) if !response.choices.is_empty());
+        if let Some(pulse) = pulse.filter(|_| !crate::pulse::PulseClient::switched_off()) {
+            let unreported_load = self
+                .claim_load_report(&pulse, &model_id)
+                .then_some((model_name, load_ms));
+            pulse.record_inference_after_load(
+                unreported_load,
+                model_id,
+                crate::pulse::next_request_id(),
+                elapsed.as_millis() as u64,
+                None,
+                if answered { "success" } else { "error" }.to_string(),
+            );
+        }
+
+        let response = response.map_err(|e| InferenceError::Inference {
+            reason: e.to_string(),
+        })?;
         let choice = response
             .choices
             .first()

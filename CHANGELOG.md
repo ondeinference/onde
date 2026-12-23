@@ -1,3 +1,13 @@
+## 1.5.1
+
+### Pulse telemetry
+
+- `ChatEngine::complete()` now reports each reply, successful or failed. Hosts
+  that keep their own conversation, such as Ed agents, reported only model loads
+  before.
+- `pulse::set_app_id` and `pulse::set_sending` change the app id and turn
+  telemetry on or off while the process runs.
+
 ## 1.5.0
 
 Onde runs in the browser. On `wasm32-unknown-unknown`, `ChatEngine` is now a real engine instead of a stub, so a web app can run a GGUF model on the CPU with no native build and no server round-trip.

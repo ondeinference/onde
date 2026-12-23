@@ -1,3 +1,9 @@
+## 1.5.1
+
+- No changes in this SDK. The version follows the Rust crate, which now reports
+  replies made through `ChatEngine::complete()` and lets Rust hosts change Pulse
+  settings while running.
+
 ## 1.5.0
 
 - No changes to this SDK. The release adds the Rust crate's browser engine for wasm32, which these bindings don't use.

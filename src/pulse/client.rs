@@ -35,6 +35,25 @@ impl PulseClient {
         flag_set(std::env::var("ONDE_DISABLE_PULSE").ok().as_deref())
     }
 
+    /// Whether the host has turned telemetry off, through
+    /// [`set_sending`](super::set_sending) or the environment.
+    pub(crate) fn switched_off() -> bool {
+        match super::settings::sending_override() {
+            Some(sending) => !sending,
+            None => Self::disabled_by_env(),
+        }
+    }
+
+    /// This client, reporting under another Onde app.
+    pub(crate) fn for_app(mut self, onde_app_id: String) -> Self {
+        self.onde_app_id = Some(onde_app_id);
+        self
+    }
+
+    pub(crate) fn app_id(&self) -> Option<&str> {
+        self.onde_app_id.as_deref()
+    }
+
     /// ADR-0003 M2 dual-write toggle. The mirror is deliberately opt-in while
     /// document parity is being proven. When enabled, every attributed pulse
     /// event is *also* written to the GresIQ document gateway
@@ -78,7 +97,7 @@ impl PulseClient {
         onde_app_id: Option<String>,
         country_code: Option<String>,
     ) -> Option<Self> {
-        if Self::disabled_by_env() {
+        if Self::switched_off() {
             return None;
         }
 
@@ -219,8 +238,29 @@ impl PulseClient {
         ttft_ms: Option<u64>,
         status: String,
     ) {
+        self.record_inference_after_load(None, model_id, request_id, duration_ms, ttft_ms, status);
+    }
+
+    /// [`record_inference`](Self::record_inference), sending the model-load row
+    /// first when `unreported_load` carries its name and duration. That row is
+    /// missing when the model was loaded with telemetry off or under another
+    /// app, and the API rejects an inference event without it.
+    pub(crate) fn record_inference_after_load(
+        &self,
+        unreported_load: Option<(String, u64)>,
+        model_id: String,
+        request_id: String,
+        duration_ms: u64,
+        ttft_ms: Option<u64>,
+        status: String,
+    ) {
         let client = self.clone();
         let send_event = async move {
+            if let Some((model_name, load_duration_ms)) = unreported_load {
+                client
+                    .record_model_loaded(model_id.clone(), model_name, load_duration_ms)
+                    .await;
+            }
             let event = InferenceEvent {
                 edge_id: client.edge_id.clone(),
                 model_id,
