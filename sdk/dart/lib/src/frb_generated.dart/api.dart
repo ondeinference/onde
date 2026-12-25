@@ -3,14 +3,14 @@
 
 // ignore_for_file: type=lint, unused_import, unnecessary_import
 
-// ignore_for_file: invalid_use_of_internal_member
+// ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'api.freezed.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_receiver_is_total_eq`, `assert_receiver_is_total_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Return the platform-appropriate default `GgufModelConfig`.
 ///
@@ -18,6 +18,23 @@ part 'api.freezed.dart';
 /// macOS / Windows / Linux.
 GgufModelConfig defaultModelConfig() =>
     RustLib.instance.api.crateApiDefaultModelConfig();
+
+/// Turn Pulse on or off from now on; off deletes what is queued. The choice is
+/// not saved, so call this with `false` on every start, before anything else.
+void setPulseSending({required bool sending}) =>
+    RustLib.instance.api.crateApiSetPulseSending(sending: sending);
+
+/// File reports under the app that owns this publishable key (`onde_pk_…`).
+/// Anything else is ignored; never pass an inference API key.
+void setPulseKey({String? key}) =>
+    RustLib.instance.api.crateApiSetPulseKey(key: key);
+
+/// Keep the Pulse queue in `path`, a directory private to this app.
+void setPulseDataDir({required String path}) =>
+    RustLib.instance.api.crateApiSetPulseDataDir(path: path);
+
+/// Write the Pulse queue to disk, without using the network.
+void flushPulse() => RustLib.instance.api.crateApiFlushPulse();
 
 /// Build a generic `UqffModelConfig`.
 UqffModelConfig uqffModelConfig({

@@ -579,6 +579,32 @@ pub fn default_model_config() -> GgufModelConfig {
     OndeGgufModelConfig::platform_default().into()
 }
 
+/// Turn Pulse on or off from now on; off deletes what is queued. The choice is
+/// not saved, so call this with `false` on every start, before anything else.
+#[frb(sync)]
+pub fn set_pulse_sending(sending: bool) {
+    onde::pulse::set_sending(sending);
+}
+
+/// File reports under the app that owns this publishable key (`onde_pk_…`).
+/// Anything else is ignored; never pass an inference API key.
+#[frb(sync)]
+pub fn set_pulse_key(key: Option<String>) {
+    onde::pulse::set_key(key);
+}
+
+/// Keep the Pulse queue in `path`, a directory private to this app.
+#[frb(sync)]
+pub fn set_pulse_data_dir(path: String) {
+    onde::pulse::set_data_dir(path);
+}
+
+/// Write the Pulse queue to disk, without using the network.
+#[frb(sync)]
+pub fn flush_pulse() {
+    onde::pulse::flush();
+}
+
 /// Build a generic `UqffModelConfig`.
 #[frb(sync)]
 pub fn uqff_model_config(
@@ -746,6 +772,11 @@ pub fn configure_cache_dir(app_data_dir: String) -> Result<(), OndeError> {
     let tmp_dir = data_dir.join("tmp");
     let _ = fs::create_dir_all(&tmp_dir);
     std::env::set_var("TMPDIR", &tmp_dir);
+
+    // Elsewhere Pulse finds a directory of the app's own. Android has no safe
+    // default, and this one is private to the app.
+    #[cfg(target_os = "android")]
+    onde::pulse::set_data_dir(data_dir.join("onde-pulse"));
 
     log::info!(
         "HF cache configured: HF_HOME={}, HF_HUB_CACHE={}",

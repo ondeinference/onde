@@ -12,6 +12,9 @@ Pod::Spec.new do |s|
   s.platform = :osx, '12.0'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
   s.swift_version = '5.0'
+  s.resource_bundles = {
+    'onde_inference_privacy' => ['onde_inference/Sources/onde_inference/PrivacyInfo.xcprivacy']
+  }
 
   s.script_phases = [
     {

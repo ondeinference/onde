@@ -17,6 +17,10 @@ class OndeInferenceModule : Module() {
 
     // -- JNI native methods (implemented in Rust via #[cfg(target_os = "android")]) --
 
+    private external fun nativeSetPulseSending(sending: Boolean)
+    private external fun nativeSetPulseKey(key: String?)
+    private external fun nativeSetPulseDataDir(path: String)
+    private external fun nativeFlushPulse()
     private external fun nativeEngineCreate(): Long
     private external fun nativeEngineDestroy(engine: Long)
     private external fun nativeEngineLoadDefaultModel(
@@ -85,6 +89,10 @@ class OndeInferenceModule : Module() {
         Name("OndeInference")
 
         OnCreate {
+            // Android has no safe default for the Pulse queue.
+            appContext.reactContext?.filesDir?.let {
+                nativeSetPulseDataDir(java.io.File(it, "onde-pulse").absolutePath)
+            }
             enginePtr = nativeEngineCreate()
         }
 
@@ -94,6 +102,13 @@ class OndeInferenceModule : Module() {
                 enginePtr = 0L
             }
         }
+
+        // -- Onde Pulse --
+
+        Function("setPulseSending") { sending: Boolean -> nativeSetPulseSending(sending) }
+        Function("setPulseKey") { key: String? -> nativeSetPulseKey(key) }
+        Function("setPulseDataDir") { path: String -> nativeSetPulseDataDir(path) }
+        Function("flushPulse") { nativeFlushPulse() }
 
         // -- Sync functions --
 
