@@ -23,8 +23,12 @@ mod events;
 mod settings;
 
 pub use client::PulseClient;
+#[cfg(all(test, onde_native))]
+pub(crate) use client::SentEvent;
 pub use events::{InferenceEvent, ModelLoadedEvent};
 pub(crate) use settings::app_id_override;
+#[cfg(all(test, onde_native))]
+pub(crate) use settings::{reset as reset_settings, TEST_LOCK as SETTINGS_TEST_LOCK};
 pub use settings::{set_app_id, set_sending};
 
 use std::sync::atomic::{AtomicU64, Ordering};

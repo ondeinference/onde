@@ -2,9 +2,14 @@
 
 ### Pulse telemetry
 
-- `ChatEngine::complete()` now reports each reply, successful or failed. Hosts
-  that keep their own conversation, such as Ed agents, reported only model loads
-  before.
+- `ChatEngine` now reports every reply, successful or failed. Before, hosts that
+  keep their own conversation through `complete()`, such as Ed agents, reported
+  only model loads, and so did `generate()`, `send_message_with_tools()`,
+  `send_tool_results()` and `stream_tool_results()`. `send_message()` left out
+  failed replies. Apps that call these will show more replies in Pulse.
+- A reply is no longer lost when its model was loaded while sending was off or
+  under another app id: `send_message()` and `stream_message()` now send the
+  missing model load first, as `complete()` does.
 - `pulse::set_app_id` and `pulse::set_sending` change the app id and turn
   telemetry on or off while the process runs.
 

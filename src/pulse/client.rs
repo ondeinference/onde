@@ -1,4 +1,4 @@
-use smbcloud_gresiq_sdk::{Environment, GresiqClient, GresiqCredentials};
+use smbcloud_gresiq_sdk::{Environment, GresiqClient, GresiqCredentials, GresiqError};
 
 use super::events::{InferenceEvent, ModelLoadedEvent};
 
@@ -27,7 +27,15 @@ pub struct PulseClient {
     /// Device-declared ISO 3166-1 alpha-2 country (spec 0008), already
     /// validated. `None` means no geography is ever written.
     country_code: Option<String>,
+    /// Tests take events from here in place of the network. The GresIQ SDK
+    /// only sends to fixed addresses.
+    #[cfg(test)]
+    tap: Option<std::sync::mpsc::Sender<SentEvent>>,
 }
+
+/// The table an event was for, and the event.
+#[cfg(test)]
+pub(crate) type SentEvent = (String, serde_json::Value);
 
 impl PulseClient {
     /// Returns true when pulse telemetry is disabled explicitly by the host app.
@@ -158,7 +166,42 @@ impl PulseClient {
             edge_id,
             onde_app_id,
             country_code,
+            #[cfg(test)]
+            tap: None,
         })
+    }
+
+    /// A client whose events arrive on the returned channel.
+    #[cfg(test)]
+    pub(crate) fn for_test(onde_app_id: &str) -> (Self, std::sync::mpsc::Receiver<SentEvent>) {
+        let (tap, sent) = std::sync::mpsc::channel();
+        let credentials = GresiqCredentials {
+            api_key: "test",
+            api_secret: "test",
+        };
+        let client = PulseClient {
+            inner: GresiqClient::from_credentials(Environment::Dev, credentials),
+            edge_id: "edge-test".to_string(),
+            onde_app_id: Some(onde_app_id.to_string()),
+            country_code: None,
+            tap: Some(tap),
+        };
+        (client, sent)
+    }
+
+    /// Insert one event into a pulse table.
+    async fn insert<T: serde::Serialize>(
+        &self,
+        table: &str,
+        record: &T,
+    ) -> Result<(), GresiqError> {
+        #[cfg(test)]
+        if let Some(tap) = &self.tap {
+            let record = serde_json::to_value(record).unwrap_or_default();
+            let _ = tap.send((table.to_string(), record));
+            return Ok(());
+        }
+        self.inner.insert(table, record).await
     }
 
     /// Writes the model-load event to the pulse/model_loaded table and
@@ -188,7 +231,7 @@ impl PulseClient {
                 load_duration_ms,
                 onde_app_id: client.onde_app_id.clone(),
             };
-            if let Err(error) = client.inner.insert("pulse/model_loaded", &event).await {
+            if let Err(error) = client.insert("pulse/model_loaded", &event).await {
                 log::warn!("pulse: model_loaded failed: {}", error);
             }
             client.spawn_model_loaded_dual_write(event);
@@ -270,7 +313,7 @@ impl PulseClient {
                 status,
                 onde_app_id: client.onde_app_id.clone(),
             };
-            if let Err(error) = client.inner.insert("pulse/inference_event", &event).await {
+            if let Err(error) = client.insert("pulse/inference_event", &event).await {
                 log::warn!("pulse: inference_event failed: {}", error);
             }
             client.dual_write_inference(&event).await;

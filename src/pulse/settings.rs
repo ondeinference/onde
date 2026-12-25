@@ -53,13 +53,24 @@ pub(crate) fn app_id_override() -> Option<String> {
         .clone()
 }
 
+/// Held by tests that change the settings, or that expect to send.
+#[cfg(test)]
+pub(crate) static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Put the settings back to what a new process has.
+#[cfg(test)]
+pub(crate) fn reset() {
+    *SETTINGS.write().unwrap_or_else(PoisonError::into_inner) = Settings::default();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // One test: the settings are process-wide, so two would race.
     #[test]
     fn the_host_can_change_sending_and_the_app_while_running() {
+        let _lock = TEST_LOCK.blocking_lock();
+        reset();
         assert_eq!(sending_override(), None);
         assert_eq!(app_id_override(), None);
 
@@ -74,5 +85,6 @@ mod tests {
         assert_eq!(app_id_override().as_deref(), Some("app-b"));
         set_app_id(Some(String::new()));
         assert_eq!(app_id_override(), None);
+        reset();
     }
 }
