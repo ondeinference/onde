@@ -194,10 +194,45 @@ jobs:
       - run: cargo clippy --all-targets --features diffusion -- -D warnings
       - run: cargo test --lib --features diffusion
 
-  check-macos-intel:
-    name: Check (macOS x86_64)
+  # Every Apple target except the host one, which lint-test covers. The org gets
+  # only a few hosted macOS runners at a time, and a job that waits too long for
+  # one is cancelled, so these run two at a time: three macOS runners per run
+  # with lint-test. Device and simulator share a job, so their common
+  # dependencies compile once.
+  check-apple:
+    name: Check (${{ matrix.name }})
     needs: toolchain
     runs-on: macos-26
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - name: macOS x86_64
+            key: macos-intel
+            toolchain: pinned
+            targets: x86_64-apple-darwin
+            command: check --target x86_64-apple-darwin
+          - name: iOS device + simulator
+            key: ios
+            toolchain: pinned
+            targets: aarch64-apple-ios,aarch64-apple-ios-sim
+            command: check --target aarch64-apple-ios --target aarch64-apple-ios-sim
+          - name: tvOS device + simulator
+            key: tvos
+            toolchain: nightly
+            components: rust-src
+            command: +nightly check -Z build-std --target aarch64-apple-tvos --target aarch64-apple-tvos-sim
+          - name: visionOS device + simulator
+            key: visionos
+            toolchain: nightly
+            components: rust-src
+            command: +nightly check -Z build-std --target aarch64-apple-visionos --target aarch64-apple-visionos-sim
+          - name: watchOS device + simulator
+            key: watchos
+            toolchain: nightly
+            components: rust-src
+            command: +nightly check -Z build-std --target aarch64-apple-watchos --target aarch64-apple-watchos-sim
     env:
       GRESIQ_API_KEY_DEV: ${{ secrets.GRESIQ_API_KEY_DEV }}
       GRESIQ_API_SECRET_DEV: ${{ secrets.GRESIQ_API_SECRET_DEV }}
@@ -208,183 +243,14 @@ jobs:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: ${{ needs.toolchain.outputs.channel }}
-          targets: x86_64-apple-darwin
+          toolchain: ${{ matrix.toolchain == 'pinned' && needs.toolchain.outputs.channel || matrix.toolchain }}
+          components: ${{ matrix.components }}
+          targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
         with:
           cache-bin: false
-          key: macos-intel
-      - run: cargo check --target x86_64-apple-darwin
-
-  check-ios:
-    name: Check (iOS device)
-    needs: toolchain
-    runs-on: macos-26
-    env:
-      GRESIQ_API_KEY_DEV: ${{ secrets.GRESIQ_API_KEY_DEV }}
-      GRESIQ_API_SECRET_DEV: ${{ secrets.GRESIQ_API_SECRET_DEV }}
-      GRESIQ_API_KEY_PRODUCTION: ${{ secrets.GRESIQ_API_KEY_PRODUCTION }}
-      GRESIQ_API_SECRET_PRODUCTION: ${{ secrets.GRESIQ_API_SECRET_PRODUCTION }}
-      HF_TOKEN: ${{ secrets.HF_TOKEN }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: ${{ needs.toolchain.outputs.channel }}
-          targets: aarch64-apple-ios
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-bin: false
-          key: ios
-      - run: cargo check --target aarch64-apple-ios
-
-  check-ios-sim:
-    name: Check (iOS simulator)
-    needs: toolchain
-    runs-on: macos-26
-    env:
-      GRESIQ_API_KEY_DEV: ${{ secrets.GRESIQ_API_KEY_DEV }}
-      GRESIQ_API_SECRET_DEV: ${{ secrets.GRESIQ_API_SECRET_DEV }}
-      GRESIQ_API_KEY_PRODUCTION: ${{ secrets.GRESIQ_API_KEY_PRODUCTION }}
-      GRESIQ_API_SECRET_PRODUCTION: ${{ secrets.GRESIQ_API_SECRET_PRODUCTION }}
-      HF_TOKEN: ${{ secrets.HF_TOKEN }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          toolchain: ${{ needs.toolchain.outputs.channel }}
-          targets: aarch64-apple-ios-sim
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-bin: false
-          key: ios-sim
-      - run: cargo check --target aarch64-apple-ios-sim
-
-  check-tvos:
-    name: Check (tvOS device)
-    needs: toolchain
-    runs-on: macos-26
-    env:
-      GRESIQ_API_KEY_DEV: ${{ secrets.GRESIQ_API_KEY_DEV }}
-      GRESIQ_API_SECRET_DEV: ${{ secrets.GRESIQ_API_SECRET_DEV }}
-      GRESIQ_API_KEY_PRODUCTION: ${{ secrets.GRESIQ_API_KEY_PRODUCTION }}
-      GRESIQ_API_SECRET_PRODUCTION: ${{ secrets.GRESIQ_API_SECRET_PRODUCTION }}
-      HF_TOKEN: ${{ secrets.HF_TOKEN }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@nightly
-        with:
-          components: rust-src
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-bin: false
-          key: tvos
-      - run: cargo +nightly check -Z build-std --target aarch64-apple-tvos
-
-  check-tvos-sim:
-    name: Check (tvOS simulator)
-    needs: toolchain
-    runs-on: macos-26
-    env:
-      GRESIQ_API_KEY_DEV: ${{ secrets.GRESIQ_API_KEY_DEV }}
-      GRESIQ_API_SECRET_DEV: ${{ secrets.GRESIQ_API_SECRET_DEV }}
-      GRESIQ_API_KEY_PRODUCTION: ${{ secrets.GRESIQ_API_KEY_PRODUCTION }}
-      GRESIQ_API_SECRET_PRODUCTION: ${{ secrets.GRESIQ_API_SECRET_PRODUCTION }}
-      HF_TOKEN: ${{ secrets.HF_TOKEN }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@nightly
-        with:
-          components: rust-src
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-bin: false
-          key: tvos-sim
-      - run: cargo +nightly check -Z build-std --target aarch64-apple-tvos-sim
-
-  check-visionos:
-    name: Check (visionOS device)
-    needs: toolchain
-    runs-on: macos-26
-    env:
-      GRESIQ_API_KEY_DEV: ${{ secrets.GRESIQ_API_KEY_DEV }}
-      GRESIQ_API_SECRET_DEV: ${{ secrets.GRESIQ_API_SECRET_DEV }}
-      GRESIQ_API_KEY_PRODUCTION: ${{ secrets.GRESIQ_API_KEY_PRODUCTION }}
-      GRESIQ_API_SECRET_PRODUCTION: ${{ secrets.GRESIQ_API_SECRET_PRODUCTION }}
-      HF_TOKEN: ${{ secrets.HF_TOKEN }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@nightly
-        with:
-          components: rust-src
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-bin: false
-          key: visionos
-      - run: cargo +nightly check -Z build-std --target aarch64-apple-visionos
-
-  check-visionos-sim:
-    name: Check (visionOS simulator)
-    needs: toolchain
-    runs-on: macos-26
-    env:
-      GRESIQ_API_KEY_DEV: ${{ secrets.GRESIQ_API_KEY_DEV }}
-      GRESIQ_API_SECRET_DEV: ${{ secrets.GRESIQ_API_SECRET_DEV }}
-      GRESIQ_API_KEY_PRODUCTION: ${{ secrets.GRESIQ_API_KEY_PRODUCTION }}
-      GRESIQ_API_SECRET_PRODUCTION: ${{ secrets.GRESIQ_API_SECRET_PRODUCTION }}
-      HF_TOKEN: ${{ secrets.HF_TOKEN }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@nightly
-        with:
-          components: rust-src
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-bin: false
-          key: visionos-sim
-      - run: cargo +nightly check -Z build-std --target aarch64-apple-visionos-sim
-
-  check-watchos:
-    name: Check (watchOS device)
-    needs: toolchain
-    runs-on: macos-26
-    env:
-      GRESIQ_API_KEY_DEV: ${{ secrets.GRESIQ_API_KEY_DEV }}
-      GRESIQ_API_SECRET_DEV: ${{ secrets.GRESIQ_API_SECRET_DEV }}
-      GRESIQ_API_KEY_PRODUCTION: ${{ secrets.GRESIQ_API_KEY_PRODUCTION }}
-      GRESIQ_API_SECRET_PRODUCTION: ${{ secrets.GRESIQ_API_SECRET_PRODUCTION }}
-      HF_TOKEN: ${{ secrets.HF_TOKEN }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@nightly
-        with:
-          components: rust-src
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-bin: false
-          key: watchos
-      - run: cargo +nightly check -Z build-std --target aarch64-apple-watchos
-
-  check-watchos-sim:
-    name: Check (watchOS simulator)
-    needs: toolchain
-    runs-on: macos-26
-    env:
-      GRESIQ_API_KEY_DEV: ${{ secrets.GRESIQ_API_KEY_DEV }}
-      GRESIQ_API_SECRET_DEV: ${{ secrets.GRESIQ_API_SECRET_DEV }}
-      GRESIQ_API_KEY_PRODUCTION: ${{ secrets.GRESIQ_API_KEY_PRODUCTION }}
-      GRESIQ_API_SECRET_PRODUCTION: ${{ secrets.GRESIQ_API_SECRET_PRODUCTION }}
-      HF_TOKEN: ${{ secrets.HF_TOKEN }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@nightly
-        with:
-          components: rust-src
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-bin: false
-          key: watchos-sim
-      - run: cargo +nightly check -Z build-std --target aarch64-apple-watchos-sim
+          key: ${{ matrix.key }}
+      - run: cargo ${{ matrix.command }}
 
   check-linux:
     name: Check (Linux x86_64)
@@ -505,7 +371,7 @@ jobs:
   ci:
     name: CI status
     if: always()
-    needs: [changes, toolchain, preflight, actionlint, dart-sdk, fmt, lint-test, check-macos-intel, check-ios, check-ios-sim, check-tvos, check-tvos-sim, check-visionos, check-visionos-sim, check-watchos, check-watchos-sim, check-linux, check-wasm32, check-android, check-windows]
+    needs: [changes, toolchain, preflight, actionlint, dart-sdk, fmt, lint-test, check-apple, check-linux, check-wasm32, check-android, check-windows]
     runs-on: ubuntu-latest
     steps:
       - name: Every needed job succeeded or was skipped
