@@ -41,9 +41,14 @@ pub(crate) async fn post(
     if let Some(key) = key {
         request = request.bearer_auth(key);
     }
-    let Ok(response) = request.send().await else {
-        return Answer::Failed;
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(error) => {
+            log::debug!("pulse: the report was not sent: {error}");
+            return Answer::Failed;
+        }
     };
+    log::debug!("pulse: the server answered {}", response.status());
     match response.status().as_u16() {
         200..=299 => Answer::Accepted,
         400 | 413 => Answer::Refused,
