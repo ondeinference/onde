@@ -14,12 +14,22 @@
 //! written with `ONDE_PULSE_DUAL_WRITE` and an Onde app id, and
 //! `ONDE_DISABLE_PULSE_GEOGRAPHY=1` turns it off on its own. Leave it unset
 //! and no location is ever sent.
+//!
+//! [`set_app_id`] and [`set_sending`] change the app id and the on/off state
+//! while the process runs.
 
 mod client;
 mod events;
+mod settings;
 
 pub use client::PulseClient;
+#[cfg(all(test, onde_native))]
+pub(crate) use client::SentEvent;
 pub use events::{InferenceEvent, ModelLoadedEvent};
+pub(crate) use settings::app_id_override;
+#[cfg(all(test, onde_native))]
+pub(crate) use settings::{reset as reset_settings, TEST_LOCK as SETTINGS_TEST_LOCK};
+pub use settings::{set_app_id, set_sending};
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
