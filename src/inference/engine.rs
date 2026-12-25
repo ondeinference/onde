@@ -133,67 +133,71 @@ struct LoadedModel {
     system_prompt: Option<String>,
     /// Sampling parameters for generation.
     sampling: SamplingConfig,
-    /// How long loading took, for a model-load event that has to be sent late.
-    load_ms: u64,
 }
 
-#[cfg(onde_native)]
-type ReportedLoads = std::sync::Mutex<HashSet<(Option<String>, String)>>;
-
-/// Note that `pulse`'s app has this model's load event, and say whether it was
-/// missing until now.
-#[cfg(onde_native)]
-fn claim_load(loads: &ReportedLoads, pulse: &crate::pulse::PulseClient, model_id: &str) -> bool {
-    loads
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert((pulse.app_id().map(str::to_string), model_id.to_string()))
-}
-
-/// What it takes to report one reply to Pulse. Taken before inference, so a
-/// sign-out while the model is busy can't move the reply to the next account.
+/// What it takes to report one reply to Pulse.
 #[cfg(onde_native)]
 struct ReplyReport {
-    pulse: crate::pulse::PulseClient,
     model_id: String,
-    model_name: String,
-    load_ms: u64,
-    reported_loads: Arc<ReportedLoads>,
+    country: Option<String>,
 }
 
 #[cfg(onde_native)]
 impl ReplyReport {
-    /// Send the inference event, after the model-load event if this app
-    /// doesn't have one yet.
-    fn finish(self, elapsed: std::time::Duration, ttft_ms: Option<u64>, status: &str) {
-        // Telemetry may have been switched off while the model was busy.
-        if crate::pulse::PulseClient::switched_off() {
-            return;
-        }
-        let unreported_load = claim_load(&self.reported_loads, &self.pulse, &self.model_id)
-            .then_some((self.model_name, self.load_ms));
-        self.pulse.record_inference_after_load(
-            unreported_load,
-            self.model_id,
-            crate::pulse::next_request_id(),
-            elapsed.as_millis() as u64,
-            ttft_ms,
-            status.to_string(),
+    /// Count the reply. `tokens` is the completion tokens and the milliseconds
+    /// spent generating them, where the model reported them.
+    fn finish(
+        self,
+        elapsed: std::time::Duration,
+        ttft_ms: Option<u64>,
+        status: crate::pulse::Status,
+        tokens: Option<(u64, u64)>,
+    ) {
+        let (completion_tokens, generation_ms) = tokens.unwrap_or_default();
+        crate::pulse::record_reply(
+            &self.model_id,
+            self.country.as_deref(),
+            crate::pulse::Reply {
+                status,
+                duration_ms: elapsed.as_millis() as u64,
+                ttft_ms,
+                completion_tokens,
+                generation_ms,
+            },
         );
     }
+}
+
+/// Completion tokens and generation time, as Pulse counts them.
+#[cfg(onde_native)]
+fn generated(usage: &mistralrs::Usage) -> (u64, u64) {
+    (
+        usage.completion_tokens as u64,
+        (f64::from(usage.total_completion_time_sec) * 1000.0) as u64,
+    )
 }
 
 /// Report a reply that arrives all at once, so it has no time to first token.
 #[cfg(onde_native)]
 fn finish_blocking<E>(
-    report: Option<ReplyReport>,
+    report: ReplyReport,
     response: &Result<mistralrs::ChatCompletionResponse, E>,
     elapsed: std::time::Duration,
 ) {
-    if let Some(report) = report {
-        let answered = matches!(response, Ok(response) if !response.choices.is_empty());
-        report.finish(elapsed, None, if answered { "success" } else { "error" });
-    }
+    let answered = response
+        .as_ref()
+        .ok()
+        .filter(|response| !response.choices.is_empty());
+    let status = match answered {
+        Some(_) => crate::pulse::Status::Success,
+        None => crate::pulse::Status::Error,
+    };
+    report.finish(
+        elapsed,
+        None,
+        status,
+        answered.map(|response| generated(&response.usage)),
+    );
 }
 
 /// An entry in the conversation history (internal only).
@@ -231,143 +235,51 @@ enum HistoryEntry {
 #[cfg(onde_native)]
 pub struct ChatEngine {
     inner: Mutex<Option<LoadedModel>>,
-    pulse: std::sync::OnceLock<Option<crate::pulse::PulseClient>>,
-    /// The Onde app UUID this engine reports telemetry for. Threaded into every
-    /// pulse event so the document store associates rows with the right app.
-    /// `None` for open-ended SDK consumers (UniFFI `OndeChatEngine`).
-    onde_app_id: Option<String>,
     /// Device-declared ISO 3166-1 alpha-2 country for the public Pulse globe
     /// (spec 0008). `None` writes no geography.
     pulse_country: Option<String>,
-    /// The (app id, model id) pairs whose model-load event has been sent.
-    /// Shared with the streaming tasks, which report after the call returns.
-    reported_loads: Arc<ReportedLoads>,
 }
 
 #[cfg(onde_native)]
 impl ChatEngine {
     // ── Construction ─────────────────────────────────────────────────────
 
-    /// Create a new engine with no model loaded and no Onde app association.
-    /// Pulse telemetry is still enabled, but events carry no `onde_app_id`.
+    /// Create a new engine with no model loaded.
     pub fn new() -> Self {
-        Self::with_app_id(None)
-    }
-
-    /// Create a new engine that reports telemetry for a specific Onde app.
-    /// The app UUID is threaded into every pulse event so the document store
-    /// associates rows with the right app. Consumer apps that know their ID
-    /// call `ChatEngine::with_app_id(Some(smbcloud::onde_app_id()))`; the
-    /// UniFFI `OndeChatEngine` keeps calling `new()` (→ `None`).
-    pub fn with_app_id(onde_app_id: Option<String>) -> Self {
         crate::install_panic_hook_once();
         Self {
             inner: Mutex::new(None),
-            pulse: std::sync::OnceLock::new(),
-            onde_app_id,
             pulse_country: None,
-            reported_loads: Arc::default(),
         }
     }
 
-    /// Declare the device's country for Pulse geography. Pass the ISO 3166-1
-    /// alpha-2 region from the OS locale or time zone (for example `"SE"`),
-    /// never a full locale string or anything derived from the network.
+    /// The same as [`new`](Self::new). Since 1.8.0 Pulse reports are filed by
+    /// publishable key (`onde::pulse::set_key`), so the app id is not used.
+    pub fn with_app_id(_onde_app_id: Option<String>) -> Self {
+        Self::new()
+    }
+
+    /// Declare the device's country for Pulse. Pass the ISO 3166-1 alpha-2
+    /// region (for example `"SE"`), never a full locale string or anything
+    /// derived from the network. Without it the OS locale's region is used.
     ///
-    /// Only the country code is sent, as one observation per edge per UTC
-    /// day, and only when dual-write and an Onde app id are both enabled.
-    /// UniFFI hosts can set `ONDE_PULSE_COUNTRY` instead.
+    /// UniFFI hosts can set `ONDE_PULSE_COUNTRY` instead, and
+    /// `ONDE_DISABLE_PULSE_GEOGRAPHY=1` leaves the country out.
     pub fn with_pulse_country(mut self, country_code: Option<String>) -> Self {
         self.pulse_country = country_code;
         self
     }
 
-    /// The telemetry client for an event happening now: `None` while the host
-    /// has telemetry off, and under the app id the host last set.
-    fn pulse(&self) -> Option<crate::pulse::PulseClient> {
-        if crate::pulse::PulseClient::switched_off() {
-            // Returning before the client is built leaves it buildable when
-            // telemetry is turned back on.
-            log::debug!("ChatEngine: pulse telemetry is off");
-            return None;
-        }
-        let client = self.built_pulse()?.clone();
-        Some(match crate::pulse::app_id_override() {
-            Some(app_id) => client.for_app(app_id),
-            None => client,
-        })
-    }
-
-    /// The report for a reply about to be generated by this model. `None`
-    /// while telemetry is off.
-    fn reply_report(&self, config: &LoadedModelConfig, load_ms: u64) -> Option<ReplyReport> {
-        let (model_id, model_name) = match config {
-            LoadedModelConfig::Gguf(c) => (&c.model_id, &c.display_name),
-            LoadedModelConfig::Uqff(c) => (&c.model_id, &c.display_name),
+    fn reply_report(&self, config: &LoadedModelConfig) -> ReplyReport {
+        let model_id = match config {
+            LoadedModelConfig::Gguf(c) => &c.model_id,
+            LoadedModelConfig::Uqff(c) => &c.model_id,
             #[cfg(target_os = "macos")]
-            LoadedModelConfig::Isq(c) => (&c.model_id, &c.display_name),
+            LoadedModelConfig::Isq(c) => &c.model_id,
         };
-        Some(ReplyReport {
-            pulse: self.pulse()?,
+        ReplyReport {
             model_id: model_id.clone(),
-            model_name: model_name.clone(),
-            load_ms,
-            reported_loads: self.reported_loads.clone(),
-        })
-    }
-
-    /// Lazily initialise the pulse telemetry client.
-    ///
-    /// The underlying GresIQ SDK creates a `reqwest::Client`, which needs
-    /// a Tokio runtime.  `ChatEngine::new()` is called from a sync UniFFI
-    /// constructor where no runtime exists yet, so we defer creation to the
-    /// first async call site (e.g. `load_gguf_model` or `send_message`).
-    fn built_pulse(&self) -> Option<&crate::pulse::PulseClient> {
-        self.pulse
-            .get_or_init(|| {
-                let environment = Self::pulse_environment();
-                let edge_id =
-                    std::env::var("ONDE_EDGE_ID").unwrap_or_else(|_| "onde-unknown".to_string());
-                // Prefer the constructor-supplied app id; fall back to the
-                // ONDE_APP_ID env var so UniFFI consumers can opt in without a
-                // new constructor signature.
-                let onde_app_id = self.onde_app_id.clone().or_else(|| {
-                    std::env::var("ONDE_APP_ID")
-                        .ok()
-                        .filter(|id| !id.is_empty())
-                });
-                let country_code = self.pulse_country.clone().or_else(|| {
-                    std::env::var("ONDE_PULSE_COUNTRY")
-                        .ok()
-                        .filter(|code| !code.is_empty())
-                });
-                let client =
-                    crate::pulse::PulseClient::new(environment, edge_id, onde_app_id, country_code);
-
-                match &client {
-                    Some(_) => log::info!(
-                        "ChatEngine: pulse telemetry enabled (environment={environment})"
-                    ),
-                    None if crate::pulse::PulseClient::switched_off() => {
-                        log::info!("ChatEngine: pulse telemetry disabled by the host app")
-                    }
-                    None => log::info!(
-                        "ChatEngine: pulse telemetry disabled \
-                         (GRESIQ_API_KEY / GRESIQ_API_SECRET not embedded at SDK build time)"
-                    ),
-                }
-
-                client
-            })
-            .as_ref()
-    }
-
-    /// Resolve the pulse environment from the `GRESIQ_ENVIRONMENT` env var.
-    /// Defaults to `Production` when the var is absent or unrecognised.
-    fn pulse_environment() -> smbcloud_gresiq_sdk::Environment {
-        match std::env::var("GRESIQ_ENVIRONMENT").as_deref() {
-            Ok("dev") => smbcloud_gresiq_sdk::Environment::Dev,
-            _ => smbcloud_gresiq_sdk::Environment::Production,
+            country: self.pulse_country.clone(),
         }
     }
 
@@ -537,7 +449,6 @@ impl ChatEngine {
 
         // Capture before config is moved into LoadedModel.
         let pulse_model_id = config.model_id.clone();
-        let pulse_model_name = config.display_name.clone();
 
         // Swap the new model in and take the old one out — all under the lock
         // so the engine is never seen as None by a concurrent prompt.  Then
@@ -551,17 +462,15 @@ impl ChatEngine {
                 history: Vec::new(),
                 system_prompt,
                 sampling,
-                load_ms: elapsed.as_millis() as u64,
             })
         };
         drop(old_model); // free old weights outside the lock
 
-        if let Some(pulse) = self.pulse() {
-            claim_load(&self.reported_loads, &pulse, &pulse_model_id);
-            pulse
-                .record_model_loaded(pulse_model_id, pulse_model_name, elapsed.as_millis() as u64)
-                .await;
-        }
+        crate::pulse::record_load(
+            &pulse_model_id,
+            self.pulse_country.as_deref(),
+            elapsed.as_millis() as u64,
+        );
 
         Ok(elapsed)
     }
@@ -701,7 +610,6 @@ impl ChatEngine {
         );
 
         let pulse_model_id = config.model_id.clone();
-        let pulse_model_name = config.display_name.clone();
 
         let old_model = {
             let mut guard = self.inner.lock().await;
@@ -711,17 +619,15 @@ impl ChatEngine {
                 history: Vec::new(),
                 system_prompt,
                 sampling,
-                load_ms: elapsed.as_millis() as u64,
             })
         };
         drop(old_model);
 
-        if let Some(pulse) = self.pulse() {
-            claim_load(&self.reported_loads, &pulse, &pulse_model_id);
-            pulse
-                .record_model_loaded(pulse_model_id, pulse_model_name, elapsed.as_millis() as u64)
-                .await;
-        }
+        crate::pulse::record_load(
+            &pulse_model_id,
+            self.pulse_country.as_deref(),
+            elapsed.as_millis() as u64,
+        );
 
         Ok(elapsed)
     }
@@ -918,6 +824,12 @@ impl ChatEngine {
             sampling.max_tokens,
         );
 
+        crate::pulse::record_load(
+            &config.model_id,
+            self.pulse_country.as_deref(),
+            elapsed.as_millis() as u64,
+        );
+
         let mut guard = self.inner.lock().await;
         *guard = Some(LoadedModel {
             model: Arc::new(model),
@@ -925,7 +837,6 @@ impl ChatEngine {
             history: Vec::new(),
             system_prompt,
             sampling,
-            load_ms: elapsed.as_millis() as u64,
         });
 
         Ok(elapsed)
@@ -1077,7 +988,7 @@ impl ChatEngine {
             let guard = self.inner.lock().await;
             let loaded = guard.as_ref().ok_or(InferenceError::NoModelLoaded)?;
             let request = self::build_request(loaded, &user_message);
-            let report = self.reply_report(&loaded.config, loaded.load_ms);
+            let report = self.reply_report(&loaded.config);
             (loaded.model.clone(), request, report)
         }; // ← mutex released before inference
 
@@ -1164,7 +1075,7 @@ impl ChatEngine {
                 req = req.add_message(chat_role_to_mistral(&msg.role), &msg.content);
             }
 
-            let report = self.reply_report(&loaded.config, loaded.load_ms);
+            let report = self.reply_report(&loaded.config);
             (loaded.model.clone(), req, report)
         };
 
@@ -1221,7 +1132,7 @@ impl ChatEngine {
             let guard = self.inner.lock().await;
             let loaded = guard.as_ref().ok_or(InferenceError::NoModelLoaded)?;
             let request = self::build_request(loaded, &user_message);
-            let report = self.reply_report(&loaded.config, loaded.load_ms);
+            let report = self.reply_report(&loaded.config);
             (loaded.model.clone(), request, report)
         };
 
@@ -1255,7 +1166,8 @@ impl ChatEngine {
                     let mut assembled = String::new();
                     let mut last_finish_reason = None;
                     let mut ttft_ms = None;
-                    let mut status = "success";
+                    let mut status = crate::pulse::Status::Success;
+                    let mut tokens = None;
 
                     // `Stream::next()` is an inherent async method on
                     // mistralrs::Stream that returns `Option<Response>`.
@@ -1263,6 +1175,9 @@ impl ChatEngine {
                     while let Some(response) = stream.next().await {
                         match response {
                             mistralrs::Response::Chunk(chunk) => {
+                                if let Some(ref usage) = chunk.usage {
+                                    tokens = Some(generated(usage));
+                                }
                                 if let Some(choice) = chunk.choices.first() {
                                     if let Some(ref text) = choice.delta.content {
                                         ttft_ms.get_or_insert_with(|| {
@@ -1280,7 +1195,7 @@ impl ChatEngine {
                                         // reading the rest. Stop generating and
                                         // keep only what the caller received.
                                         if sent.is_err() {
-                                            status = "cancelled";
+                                            status = crate::pulse::Status::Cancelled;
                                             break;
                                         }
                                     }
@@ -1296,17 +1211,17 @@ impl ChatEngine {
                             }
                             mistralrs::Response::InternalError(e) => {
                                 log::error!("ChatEngine stream internal error: {}", e);
-                                status = "error";
+                                status = crate::pulse::Status::Error;
                                 break;
                             }
                             mistralrs::Response::ValidationError(e) => {
                                 log::error!("ChatEngine stream validation error: {}", e);
-                                status = "error";
+                                status = crate::pulse::Status::Error;
                                 break;
                             }
                             mistralrs::Response::ModelError(msg, _) => {
                                 log::error!("ChatEngine stream model error: {}", msg);
-                                status = "error";
+                                status = crate::pulse::Status::Error;
                                 break;
                             }
                             _ => {
@@ -1331,9 +1246,7 @@ impl ChatEngine {
                     }
 
                     // Streaming is where a real TTFT can be measured.
-                    if let Some(report) = report {
-                        report.finish(started.elapsed(), ttft_ms, status);
-                    }
+                    report.finish(started.elapsed(), ttft_ms, status, tokens);
 
                     // Send the final "done" chunk.
                     let _ = tx
@@ -1346,9 +1259,7 @@ impl ChatEngine {
                 }
                 Err(e) => {
                     log::error!("ChatEngine: stream_chat_request failed: {}", e);
-                    if let Some(report) = report {
-                        report.finish(started.elapsed(), None, "error");
-                    }
+                    report.finish(started.elapsed(), None, crate::pulse::Status::Error, None);
                     let _ = tx
                         .send(StreamChunk {
                             delta: String::new(),
@@ -1405,7 +1316,7 @@ impl ChatEngine {
             let guard = self.inner.lock().await;
             let loaded = guard.as_ref().ok_or(InferenceError::NoModelLoaded)?;
             let request = build_request_with_tools(loaded, &user_message, tools);
-            let report = self.reply_report(&loaded.config, loaded.load_ms);
+            let report = self.reply_report(&loaded.config);
             (loaded.model.clone(), request, report)
         };
 
@@ -1483,7 +1394,7 @@ impl ChatEngine {
             let guard = self.inner.lock().await;
             let loaded = guard.as_ref().ok_or(InferenceError::NoModelLoaded)?;
             let request = build_tool_results_request(loaded, &results, tools);
-            let report = self.reply_report(&loaded.config, loaded.load_ms);
+            let report = self.reply_report(&loaded.config);
             (loaded.model.clone(), request, report)
         };
 
@@ -1570,7 +1481,7 @@ impl ChatEngine {
             let guard = self.inner.lock().await;
             let loaded = guard.as_ref().ok_or(InferenceError::NoModelLoaded)?;
             let sampling = sampling.as_ref().unwrap_or(&loaded.sampling);
-            let report = self.reply_report(&loaded.config, loaded.load_ms);
+            let report = self.reply_report(&loaded.config);
             (
                 loaded.model.clone(),
                 build_turns_request(&turns, tools, sampling),
@@ -1709,7 +1620,7 @@ impl ChatEngine {
             let guard = self.inner.lock().await;
             let loaded = guard.as_ref().ok_or(InferenceError::NoModelLoaded)?;
             let request = build_tool_results_request(loaded, &results, tools.as_deref());
-            let report = self.reply_report(&loaded.config, loaded.load_ms);
+            let report = self.reply_report(&loaded.config);
             (loaded.model.clone(), request, report)
         };
 
@@ -1731,11 +1642,15 @@ impl ChatEngine {
                     let mut assembled = String::new();
                     let mut last_finish_reason = None;
                     let mut ttft_ms = None;
-                    let mut status = "success";
+                    let mut status = crate::pulse::Status::Success;
+                    let mut tokens = None;
 
                     while let Some(response) = stream.next().await {
                         match response {
                             mistralrs::Response::Chunk(chunk) => {
+                                if let Some(ref usage) = chunk.usage {
+                                    tokens = Some(generated(usage));
+                                }
                                 if let Some(choice) = chunk.choices.first() {
                                     if let Some(ref text) = choice.delta.content {
                                         ttft_ms.get_or_insert_with(|| {
@@ -1750,7 +1665,7 @@ impl ChatEngine {
                                             })
                                             .await;
                                         if sent.is_err() {
-                                            status = "cancelled";
+                                            status = crate::pulse::Status::Cancelled;
                                         }
                                     }
                                     if let Some(ref reason) = choice.finish_reason {
@@ -1761,26 +1676,24 @@ impl ChatEngine {
                             mistralrs::Response::Done(_) => break,
                             mistralrs::Response::InternalError(e) => {
                                 log::error!("stream_tool_results internal error: {}", e);
-                                status = "error";
+                                status = crate::pulse::Status::Error;
                                 break;
                             }
                             mistralrs::Response::ValidationError(e) => {
                                 log::error!("stream_tool_results validation error: {}", e);
-                                status = "error";
+                                status = crate::pulse::Status::Error;
                                 break;
                             }
                             mistralrs::Response::ModelError(msg, _) => {
                                 log::error!("stream_tool_results model error: {}", msg);
-                                status = "error";
+                                status = crate::pulse::Status::Error;
                                 break;
                             }
                             _ => break,
                         }
                     }
 
-                    if let Some(report) = report {
-                        report.finish(started.elapsed(), ttft_ms, status);
-                    }
+                    report.finish(started.elapsed(), ttft_ms, status, tokens);
 
                     // Persist to history.
                     {
@@ -1808,9 +1721,7 @@ impl ChatEngine {
                 }
                 Err(e) => {
                     log::error!("stream_tool_results failed: {}", e);
-                    if let Some(report) = report {
-                        report.finish(started.elapsed(), None, "error");
-                    }
+                    report.finish(started.elapsed(), None, crate::pulse::Status::Error, None);
                     let _ = tx
                         .send(StreamChunk {
                             delta: String::new(),
@@ -2999,93 +2910,30 @@ mod tests {
 #[cfg(all(test, onde_native))]
 mod reply_report_tests {
     use super::*;
-    use crate::pulse::SentEvent;
-    use std::sync::mpsc::Receiver;
-    use std::time::Duration;
-
-    /// The next `count` events, without blocking the runtime that sends them.
-    async fn events(rx: &Receiver<SentEvent>, count: usize) -> Vec<SentEvent> {
-        let mut seen = Vec::new();
-        for _ in 0..500 {
-            seen.extend(rx.try_iter());
-            if seen.len() >= count {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        seen
-    }
-
-    fn engine(app_id: &str) -> (ChatEngine, Receiver<SentEvent>) {
-        let (client, sent) = crate::pulse::PulseClient::for_test(app_id);
-        let engine = ChatEngine::new();
-        engine.pulse.set(Some(client)).unwrap();
-        (engine, sent)
-    }
-
-    fn report(engine: &ChatEngine) -> Option<ReplyReport> {
-        let config = LoadedModelConfig::Gguf(GgufModelConfig::qwen25_1_5b());
-        engine.reply_report(&config, 1200)
-    }
-
-    fn paths(events: &[SentEvent]) -> Vec<&str> {
-        events.iter().map(|(path, _)| path.as_str()).collect()
-    }
-
-    const LOADED: &str = "pulse/model_loaded";
-    const INFERENCE: &str = "pulse/inference_event";
 
     #[tokio::test]
-    async fn the_load_goes_first_and_only_once_per_app() {
+    async fn a_reply_is_counted_under_its_model_and_declared_country() {
         let _lock = crate::pulse::SETTINGS_TEST_LOCK.lock().await;
         crate::pulse::reset_settings();
-        let (engine, rx) = engine("app-a");
-        let elapsed = Duration::from_millis(40);
-
-        report(&engine).unwrap().finish(elapsed, Some(7), "success");
-        let first = events(&rx, 2).await;
-        assert_eq!(paths(&first), [LOADED, INFERENCE]);
-        assert_eq!(first[0].1["load_duration_ms"], 1200);
-        assert_eq!(first[1].1["status"], "success");
-        assert_eq!(first[1].1["duration_ms"], 40);
-        assert_eq!(first[1].1["ttft_ms"], 7);
-
-        report(&engine).unwrap().finish(elapsed, None, "error");
-        let second = events(&rx, 1).await;
-        assert_eq!(paths(&second), [INFERENCE]);
-        assert_eq!(second[0].1["status"], "error");
-
-        // A report taken before an account change stays with its app.
-        let before = report(&engine).unwrap();
-        crate::pulse::set_app_id(Some("app-b".into()));
-        before.finish(elapsed, None, "success");
-        let third = events(&rx, 1).await;
-        assert_eq!(third[0].1["onde_app_id"], "app-a");
-
-        report(&engine).unwrap().finish(elapsed, None, "success");
-        let fourth = events(&rx, 2).await;
-        assert_eq!(paths(&fourth), [LOADED, INFERENCE]);
-        assert_eq!(fourth[1].1["onde_app_id"], "app-b");
-        crate::pulse::reset_settings();
-    }
-
-    #[tokio::test]
-    async fn nothing_is_sent_or_marked_as_sent_while_switched_off() {
-        let _lock = crate::pulse::SETTINGS_TEST_LOCK.lock().await;
-        crate::pulse::reset_settings();
-        let (engine, rx) = engine("app-a");
-        let elapsed = Duration::from_millis(40);
-
-        let in_flight = report(&engine).unwrap();
-        crate::pulse::set_sending(false);
-        in_flight.finish(elapsed, None, "success");
-        assert!(report(&engine).is_none());
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        assert!(rx.try_recv().is_err());
-
         crate::pulse::set_sending(true);
-        report(&engine).unwrap().finish(elapsed, None, "success");
-        assert_eq!(paths(&events(&rx, 2).await), [LOADED, INFERENCE]);
+        let mut config = GgufModelConfig::qwen25_1_5b();
+        config.model_id = "test/engine-hook".to_string();
+        let engine = ChatEngine::new().with_pulse_country(Some("IS".to_string()));
+
+        engine
+            .reply_report(&LoadedModelConfig::Gguf(config))
+            .finish(
+                std::time::Duration::from_millis(40),
+                Some(7),
+                crate::pulse::Status::Cancelled,
+                Some((12, 30)),
+            );
+
+        let bucket = crate::pulse::recorded("test/engine-hook").expect("counted");
+        assert_eq!(bucket.replies.cancelled, 1);
+        assert_eq!(bucket.completion_tokens, 12);
+        assert_eq!(bucket.generation_ms, 30);
+        assert_eq!(bucket.country.as_deref(), Some("IS"));
         crate::pulse::reset_settings();
     }
 }

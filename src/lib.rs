@@ -14,7 +14,7 @@
 //!
 //! - `hf_cache` — HuggingFace Hub cache inspection, repair, and model
 //!   download with a framework-agnostic progress-callback API.
-//! - `pulse` — usage telemetry.
+//! - `pulse` — anonymous counts for Onde Pulse, and how to turn them off.
 //! - `speech` — speech-to-text behind the `speech` feature, Apple Silicon macOS only.
 //! - [`inference`] — Text: the chat inference engine, UniFFI FFI wrapper, model
 //!   metadata, and HuggingFace token resolution.

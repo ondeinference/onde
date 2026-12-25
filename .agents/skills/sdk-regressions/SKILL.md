@@ -564,49 +564,18 @@ the registry.
 
 ---
 
-### GresIQ credentials and `HF_TOKEN`
+### `HF_TOKEN` and Pulse
 
-People building `onde` from crates.io don't need to do anything about secrets.
-Here's why.
+People building `onde` from crates.io don't need any secret. `build.rs` passes
+`HF_TOKEN` to the compiler for `option_env!()` in `token.rs`; without it the
+token is read from `~/.cache/huggingface/token` at runtime. XCFramework builds
+need it baked in, because there is no writable filesystem to read it from.
 
-`build.rs` passes credentials to the compiler via `option_env!()`. That macro
-resolves at compile time — if the env var isn't set, it compiles to `None` and
-the feature that needs it is silently disabled. No crash, no partial state, no
-mystery error at runtime.
+Pulse needs no secret. It is on in every build unless `ONDE_DISABLE_PULSE=1` or
+`pulse::set_sending(false)`, so CI sets the variable. Run local tests that load
+a model with it too, or they are counted on the public site.
 
-```rust
-// pulse/client.rs — GresIQ telemetry (Onde Inference internal infrastructure)
-const EMBEDDED_API_KEY_DEV: Option<&str> = option_env!("GRESIQ_API_KEY_DEV");
-const EMBEDDED_API_SECRET_DEV: Option<&str> = option_env!("GRESIQ_API_SECRET_DEV");
-
-// token.rs — HuggingFace Hub authentication
-const BUILD_TIME_HF_TOKEN: Option<&str> = option_env!("HF_TOKEN");
-```
-
-Who gets what:
-
-| Who is building | Env vars present? | What happens |
-|-----------------|-------------------|--------------|
-| Our CI (official builds) | yes, via GitHub secrets | telemetry on; HF token baked into binary |
-| Someone who ran `cargo add onde` | no | telemetry off; HF token read from `~/.cache/huggingface/token` at runtime |
-| iOS/tvOS builds via XCFramework | yes, via `.env` file | HF token baked in — required because there's no writable filesystem on device |
-
-The GresIQ credentials are Onde Inference's own infrastructure secrets — they
-exist so the SDK can phone home for usage telemetry on official builds. External
-consumers don't have them, don't need them, and won't be affected by not having
-them.
-
-Never put `GRESIQ_API_KEY_*` or `HF_TOKEN` in `README.md`, `.env.example`, or
-any committed file. The `.env` in the crate root is git-ignored for a reason:
-
-```bash
-# onde/.env — git-ignored, never commit
-GRESIQ_API_KEY_DEV=...
-GRESIQ_API_SECRET_DEV=...
-GRESIQ_API_KEY_PRODUCTION=...
-GRESIQ_API_SECRET_PRODUCTION=...
-HF_TOKEN=hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-```
+Never put `HF_TOKEN` in `README.md`, `.env.example`, or any committed file.
 
 ---
 
