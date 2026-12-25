@@ -1,3 +1,10 @@
+## 1.5.1
+
+- Pulse now counts more of this SDK's replies: `generate` reports them, and
+  `send_message` reports failed ones too. A model loaded while Pulse sending was
+  off no longer loses its replies. The SDK's API is unchanged. The fix is in the
+  Rust crate, which also lets Rust hosts change Pulse settings while running.
+
 ## 1.5.0
 
 - No changes to this SDK. The release adds the Rust crate's browser engine for wasm32, which these bindings don't use.
