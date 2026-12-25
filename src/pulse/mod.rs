@@ -20,7 +20,14 @@
 
 mod client;
 mod events;
+// The offline queue. Not wired to the engine yet.
+#[allow(dead_code)]
+mod recorder;
 mod settings;
+#[allow(dead_code)]
+mod store;
+#[allow(dead_code)]
+mod wire;
 
 pub use client::PulseClient;
 #[cfg(all(test, onde_native))]
