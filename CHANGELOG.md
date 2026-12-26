@@ -8,6 +8,7 @@ Onde Pulse is rebuilt to work offline. Read this before upgrading: **it reports 
 * New in `onde::pulse`: `set_key`, `set_data_dir` and `flush`. Android keeps the queue in memory until `set_data_dir` is called.
 * The GresIQ credentials and `GRESIQ_ENVIRONMENT` are no longer used. An app id given to `ChatEngine::with_app_id`, `ONDE_APP_ID` or `set_app_id` no longer files anything under that app: reports are anonymous unless a publishable key is set.
 * `PulseClient` and `set_app_id` are deprecated. `PulseClient` now records into the same queue.
+* Swift, Kotlin, Dart and React Native gain `setPulseSending`, `setPulseKey`, `setPulseDataDir` and `flushPulse`. The Kotlin and React Native Android wrappers, and Dart's `configureCacheDir` on Android, set the queue directory themselves. The Flutter and React Native iOS packages ship a privacy manifest.
 
 ## 1.7.0
 

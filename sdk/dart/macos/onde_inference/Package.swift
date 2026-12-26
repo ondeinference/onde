@@ -15,7 +15,8 @@ let package = Package(
     targets: [
         .target(
             name: "onde_inference",
-            path: "Sources/onde_inference"
+            path: "Sources/onde_inference",
+            resources: [.process("PrivacyInfo.xcprivacy")]
         )
     ]
 )

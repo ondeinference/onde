@@ -3,6 +3,8 @@
 
 package com.ondeinference.onde
 
+import java.io.File
+
 /**
  * Platform-specific operations required by [OndeInference].
  *
@@ -30,4 +32,10 @@ internal interface PlatformSupport {
      * and calls `System.load(path)` before UniFFI's init can run.
      */
     fun ensureNativeLoaded() {}
+
+    /**
+     * Where Pulse keeps its queue, or `null` to let the Rust side choose.
+     * Android has no safe default there, so it must be given one.
+     */
+    fun pulseDataDir(dataDir: File): File? = null
 }
