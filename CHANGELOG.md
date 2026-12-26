@@ -1,3 +1,14 @@
+## 1.8.0
+
+Onde Pulse is rebuilt to work offline. Read this before upgrading: **it reports by default**, including from builds of your own from crates.io, which earlier releases did not.
+
+* Replies and model loads are counted on the device in five-minute totals per model, queued on disk, and sent when there is a network. Nothing on the inference path waits for it. A device that stays offline keeps 30 days or 1 MB.
+* A report holds the model's Hugging Face id (a local model is sent as `local`), reply and load counts, timing histograms, token counts, the country from the OS locale, the SDK version, the operating system and two random ids. It holds no text, paths or account data.
+* Turn it off with `ONDE_DISABLE_PULSE=1` or `onde::pulse::set_sending(false)`; both delete the queue. The choice made with `set_sending` is not saved, so call it on every start before loading a model. `ONDE_DISABLE_PULSE_GEOGRAPHY=1` leaves out only the country.
+* New in `onde::pulse`: `set_key`, `set_data_dir` and `flush`. Android keeps the queue in memory until `set_data_dir` is called.
+* The GresIQ credentials and `GRESIQ_ENVIRONMENT` are no longer used. An app id given to `ChatEngine::with_app_id`, `ONDE_APP_ID` or `set_app_id` no longer files anything under that app: reports are anonymous unless a publishable key is set.
+* `PulseClient` and `set_app_id` are deprecated. `PulseClient` now records into the same queue.
+
 ## 1.7.0
 
 New `speech` feature: speech-to-text on Apple Silicon Macs, in the Rust crate.

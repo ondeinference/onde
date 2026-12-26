@@ -204,23 +204,38 @@ impl Recorder {
         self.entries.values()
     }
 
+    #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
     }
 
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
     }
 
-    /// Drop buckets the server would refuse.
+    /// Drop buckets the server would refuse, and those it has in full whose
+    /// window has closed.
     pub(crate) fn prune(&mut self, now: i64) {
-        self.entries
-            .retain(|(start, _), _| *start >= now - MAX_AGE_SECONDS + BUCKET_SECONDS);
+        self.entries.retain(|(start, _), entry| {
+            *start >= now - MAX_AGE_SECONDS + BUCKET_SECONDS
+                && (entry.unsent() || start + BUCKET_SECONDS > now)
+        });
     }
 
     /// Drop the oldest bucket. `false` when there is none.
     pub(crate) fn drop_oldest(&mut self) -> bool {
         self.entries.pop_first().is_some()
+    }
+
+    /// The server will never take these, so stop holding them.
+    pub(crate) fn remove(&mut self, acks: &[Ack]) {
+        for ack in acks {
+            self.entries.remove(&(ack.start, ack.model.clone()));
+        }
     }
 
     /// The server has answered for these snapshots. A bucket whose window has

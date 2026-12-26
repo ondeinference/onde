@@ -151,6 +151,7 @@ tsync = "2"
 # "wasm32" section of the crate docs in src/lib.rs.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 home = "0.5.4"
+sys-locale = "0.3.2"
 uniffi = { workspace = true, features = ["tokio"] }
 uuid = { version = "1.30.0", features = ["v4", "serde"] }
 
@@ -159,8 +160,7 @@ uuid = { version = "1.30.0", features = ["v4", "serde"] }
 rustix = { version = "1", features = ["fs"] }
 
 [dependencies.smbcloud-gresiq-sdk]
-# 0.4.7 adds the document-gateway methods (upsert_document/get_collection) the
-# M2 dual-write path uses. See ADR-0003 M2.
+# Its `Environment` type is in the signature of `ChatEngine::load_assigned_model`.
 workspace = true
 # path = "../smbcloud-cli/crates/smbcloud-gresiq-sdk"
 

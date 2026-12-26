@@ -78,6 +78,10 @@ Building it needs Xcode. Set `MACOSX_DEPLOYMENT_TARGET=14.0` or later when you b
 
 [Model formats (GGUF and UQFF)](docs/model-formats.md) · [Image generation](docs/image-generation.md) · [Model licenses](#model-licenses)
 
+## Onde Pulse
+
+The SDK reports anonymous counts to [Onde Pulse](https://pulse.ondeinference.com): which models run, how many replies and how long they take, and the country from the OS locale. No prompts, replies, file paths or account data. It works offline and never holds up inference. Turn it off with `ONDE_DISABLE_PULSE=1` or `onde::pulse::set_sending(false)`. What a report holds, and the other settings, are in the [`pulse` module docs](https://docs.rs/onde/latest/onde/pulse/).
+
 ## In production
 
 [Siti AI](https://github.com/ondeinference/siti) is the open reference app: a private on-device

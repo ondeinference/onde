@@ -433,10 +433,6 @@ All four must match. If any pair diverges, the relevant CI job fails.
 | `ORG_GRADLE_PROJECT_SIGNINGKEYID` | `release-sdk-kotlin.yml` | Last 8 chars of GPG key fingerprint used to sign Maven Central artifacts. |
 | `ORG_GRADLE_PROJECT_SIGNINGKEY` | `release-sdk-kotlin.yml` | ASCII-armored GPG private key. Export with `gpg --armor --export-secret-keys <KEY_ID>`. |
 | `ORG_GRADLE_PROJECT_SIGNINGPASSWORD` | `release-sdk-kotlin.yml` | Passphrase for the GPG signing key. |
-| `GRESIQ_API_KEY_DEV` | All release workflows | Build-time env for dev environment API key. |
-| `GRESIQ_API_SECRET_DEV` | All release workflows | Build-time env for dev environment API secret. |
-| `GRESIQ_API_KEY_PRODUCTION` | All release workflows | Build-time env for production API key. |
-| `GRESIQ_API_SECRET_PRODUCTION` | All release workflows | Build-time env for production API secret. |
 | `HF_TOKEN` | All release workflows | HuggingFace token baked in at build time (`option_env!`). |
 
 ---
