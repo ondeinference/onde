@@ -67,12 +67,17 @@ tqdm and mio entries.
 
 ## Inventory
 
+The mistral.rs, candle, sysctl-rs and tauri-plugin-iap forks moved from
+`setoelkahfi` to `ondeinference`. Older tags and lockfiles still use the old
+URLs through GitHub's redirect, so never create a repo or fork with one of
+those four names under `setoelkahfi`: that deletes the redirect for good.
+
 | Crate | Fork / source | Ref | Purpose | Consumed where |
 |-------|---------------|-----|---------|----------------|
-| mistral.rs (12 crates) | `setoelkahfi/mistral.rs` | branch `fix/all-platform-fixes` | All-platform fixes; **published** as `onde-mistralrs-*` (0.9.3 on crates.io; 0.9.5 synced with upstream, not yet published) | onde deps (git until 0.9.5 is published, then registry) |
-| candle-core, candle-nn | `setoelkahfi/candle` | branch `onde/candle-0.11.0-27f20fea` (rev `27f20fea`) | Post-0.11.0 candle APIs; **published** as `onde-candle-{core,nn}`. Upstream mistral.rs is now on candle rev `66a8cf18`, but the fork still compiles against this snapshot (host, iOS); `reduce.metal` changed in between, so watch Metal runtime behavior | mistral.rs fork deps (registry) |
+| mistral.rs (12 crates) | `ondeinference/mistral.rs` | branch `fix/all-platform-fixes` | All-platform fixes; **published** as `onde-mistralrs-*` (0.9.3 on crates.io; 0.9.5 synced with upstream, not yet published) | onde deps (git until 0.9.5 is published, then registry) |
+| candle-core, candle-nn | `ondeinference/candle` | branch `onde/candle-0.11.0-27f20fea` (rev `27f20fea`) | Post-0.11.0 candle APIs; **published** as `onde-candle-{core,nn}`. Upstream mistral.rs is now on candle rev `66a8cf18`, but the fork still compiles against this snapshot (host, iOS); `reduce.metal` changed in between, so watch Metal runtime behavior | mistral.rs fork deps (registry) |
 | tqdm | *none — upstream* | crates.io `tqdm 0.8.1` | Crossterm 0.29 (→ mio 1.x) is upstream as of 0.8.1 | mistral.rs fork dep (registry) |
-| sysctl | `setoelkahfi/sysctl-rs` | branch `feature/watchos` | watchOS (`target_os = "watchos"`) support | `[patch.crates-io]` in onde **and** mistral.rs fork |
+| sysctl | `ondeinference/sysctl-rs` | branch `feature/watchos` | watchOS (`target_os = "watchos"`) support | `[patch.crates-io]` in onde **and** mistral.rs fork |
 | mio | `setoelkahfi/mio` | branch `feature/visionos` | visionOS support for the `mio 0.8.11` line | **RETIRED** — patch removed from onde once it consumed onde-mistralrs 0.9.3 (crossterm 0.29 → mio 1.x). Fork kept for history/upstream PR. |
 
 > **Retired:** `onde-tqdm` (`setoelkahfi/tqdm`, branch `release/onde-tqdm`,
@@ -90,7 +95,7 @@ tqdm and mio entries.
 
 ### mistral.rs → `onde-mistralrs-*`
 
-- **Fork:** `setoelkahfi/mistral.rs`, branch `fix/all-platform-fixes`.
+- **Fork:** `ondeinference/mistral.rs`, branch `fix/all-platform-fixes`.
 - **Why:** carries fixes upstream hasn't merged (iOS 32-bit memory limits,
   watchOS/visionOS Metal compile, Android 32-bit const overflows, HF cache
   seeding, metallib link flags, and more).
@@ -110,7 +115,7 @@ tqdm and mio entries.
 
 ### candle → `onde-candle-{core,nn}`
 
-- **Fork:** `setoelkahfi/candle`, branch `onde/candle-<ver>-<rev>` (currently
+- **Fork:** `ondeinference/candle`, branch `onde/candle-<ver>-<rev>` (currently
   `onde/candle-0.11.0-27f20fea`).
 - **Why:** mistral.rs pins a candle git rev past the latest release for APIs no
   published candle has (`QTensor::indexed_gemv`, `gemv_fused_shared_lhs`,
@@ -127,7 +132,7 @@ tqdm and mio entries.
 
 ### sysctl → watchOS
 
-- **Fork:** `setoelkahfi/sysctl-rs`, branch `feature/watchos`. Upstream PR:
+- **Fork:** `ondeinference/sysctl-rs`, branch `feature/watchos`. Upstream PR:
   johalun/sysctl-rs#74.
 - **Why:** upstream sysctl has no `target_os = "watchos"` support.
 - **Applied in:** `[patch.crates-io]` in **both** onde and the mistral.rs fork
@@ -221,7 +226,7 @@ tqdm and mio entries.
 ## Adding a new patch
 
 1. Fork upstream, add the fix on a descriptive branch, **push it public** to
-   `setoelkahfi/<crate>`, keep the `LICENSE`.
+   `ondeinference/<crate>`, keep the `LICENSE`.
 2. Add to `[patch.crates-io]` in every workspace root that builds the affected
    target (onde, and the mistral.rs fork if it builds there too). Match the
    fork's crate version to the requirement being replaced.

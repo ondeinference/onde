@@ -168,14 +168,14 @@ dotenvy = "0.15"
 uniffi = { workspace = true, features = ["build"] }
 
 # The target-conditional mistralrs deps above resolve to the published
-# onde-mistralrs{,-core} 0.9.5 and 0.9.6 crates (setoelkahfi/mistral.rs fork,
+# onde-mistralrs{,-core} 0.9.5 and 0.9.6 crates (ondeinference/mistral.rs fork,
 # fix/all-platform-fixes, synced with upstream 0.9.5). Those in turn pull
 # onde-candle-{core,nn} 0.11.0 (candle rev 27f20fea published under new names;
 # upstream mistral.rs needs post-0.11.0 candle APIs no released candle has).
 # To test unpublished fork changes without editing this file, patch by the real
 # package name from the command line (a [patch.crates-io] rename is silently
 # ignored, but a patch keyed on the onde-* name works):
-#   cargo check --config 'patch.crates-io.onde-mistralrs.git="https://github.com/setoelkahfi/mistral.rs"' \
+#   cargo check --config 'patch.crates-io.onde-mistralrs.git="https://github.com/ondeinference/mistral.rs"' \
 #               --config 'patch.crates-io.onde-mistralrs.branch="fix/all-platform-fixes"'
 # and the same for onde-mistralrs-core. Do not commit the Cargo.lock that results.
 
@@ -195,4 +195,4 @@ uniffi = { workspace = true, features = ["build"] }
 # onde-tqdm fork crate; from 0.9.4 it comes from upstream tqdm 0.8.1, which
 # carries the merged crossterm bump. onde-tqdm is retired.
 [patch.crates-io]
-sysctl = { git = "https://github.com/setoelkahfi/sysctl-rs.git", branch = "feature/watchos-0.6" }
+sysctl = { git = "https://github.com/ondeinference/sysctl-rs.git", branch = "feature/watchos-0.6" }

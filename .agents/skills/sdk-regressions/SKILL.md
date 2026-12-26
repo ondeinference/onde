@@ -267,7 +267,7 @@ fails. Must also test a full `flutter build` periodically.
 ### 3. Fork branch divergence
 
 All `mistralrs` deps point to a fork:
-`git = "https://github.com/setoelkahfi/mistral.rs"`, branch
+`git = "https://github.com/ondeinference/mistral.rs"`, branch
 `fix/all-platform-fixes`. If that branch is rebased, deleted, or diverges from
 upstream, **all** platforms break.
 
@@ -370,7 +370,7 @@ Any other match means a sandboxed path is using the wrong subdirectory.
 The short version: our PRs aren't merged yet.
 
 `onde` depends on a personal fork of Eric Buehler's `mistral.rs`, kept at
-`github.com/setoelkahfi/mistral.rs` on the `fix/all-platform-fixes` branch.
+`github.com/ondeinference/mistral.rs` on the `fix/all-platform-fixes` branch.
 The fork is ahead of upstream by ~41 commits carrying fixes that only matter
 for Apple and Android targets — things upstream hasn't needed to care about:
 
@@ -459,7 +459,7 @@ candle-metal-kernels = { version = "0.11.0" }   # unchanged at rev -> official
 > Testing before publish: keep onde on the registry form
 > (`version = "0.9.5", package = "onde-mistralrs{,-core}"`) and patch by the real
 > package name from the command line, e.g. `cargo check --config
-> 'patch.crates-io.onde-mistralrs.git="https://github.com/setoelkahfi/mistral.rs"'
+> 'patch.crates-io.onde-mistralrs.git="https://github.com/ondeinference/mistral.rs"'
 > --config 'patch.crates-io.onde-mistralrs.branch="fix/all-platform-fixes"'`
 > (repeat for `onde-mistralrs-core`). A `[patch.crates-io]` rename of `mistralrs`
 > is silently ignored. `cargo package -p <the 12 crates>` in the fork verifies
@@ -471,7 +471,7 @@ candle-metal-kernels = { version = "0.11.0" }   # unchanged at rev -> official
 First, see how far the fork has drifted from upstream:
 
 ```bash
-curl -s "https://api.github.com/repos/setoelkahfi/mistral.rs/compare/EricLBuehler:mistral.rs:master...setoelkahfi:mistral.rs:fix%2Fall-platform-fixes" \
+curl -s "https://api.github.com/repos/ondeinference/mistral.rs/compare/EricLBuehler:mistral.rs:master...ondeinference:mistral.rs:fix%2Fall-platform-fixes" \
   | python3 -c "import sys,json; d=json.load(sys.stdin); print('ahead:', d['ahead_by'], 'behind:', d['behind_by'])"
 ```
 
@@ -484,7 +484,7 @@ The rename lives in the workspace dep table (`package = "onde-..."` on each
 entry, local dep keys unchanged so imports stay `mistralrs_*`).
 
 ```bash
-# 1. Edit the root Cargo.toml in setoelkahfi/mistral.rs
+# 1. Edit the root Cargo.toml in ondeinference/mistral.rs
 #    bump version, e.g. 0.9.0 → 0.9.1
 
 # 2. Publish in dependency order (leaves first):
@@ -617,8 +617,8 @@ publishing, uncomment the patch block in `onde/Cargo.toml`:
 
 ```toml
 [patch.crates-io]
-onde-mistralrs      = { git = "https://github.com/setoelkahfi/mistral.rs", branch = "fix/all-platform-fixes", package = "mistralrs" }
-onde-mistralrs-core = { git = "https://github.com/setoelkahfi/mistral.rs", branch = "fix/all-platform-fixes", package = "mistralrs-core" }
+onde-mistralrs      = { git = "https://github.com/ondeinference/mistral.rs", branch = "fix/all-platform-fixes", package = "mistralrs" }
+onde-mistralrs-core = { git = "https://github.com/ondeinference/mistral.rs", branch = "fix/all-platform-fixes", package = "mistralrs-core" }
 ```
 
 Re-comment it before running `cargo publish`. Cargo strips `[patch.crates-io]`
