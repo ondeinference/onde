@@ -98,6 +98,10 @@ impl Store {
         })
     }
 
+    pub(crate) fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     pub(crate) fn writer_id(&self) -> Uuid {
         self.writer_id
     }
