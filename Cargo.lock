@@ -6216,7 +6216,7 @@ dependencies = [
 [[package]]
 name = "sysctl"
 version = "0.6.0"
-source = "git+https://github.com/setoelkahfi/sysctl-rs.git?branch=feature%2Fwatchos-0.6#e4036230bbde48ec1cc425803c8fda41012b73e2"
+source = "git+https://github.com/ondeinference/sysctl-rs.git?branch=feature%2Fwatchos-0.6#e4036230bbde48ec1cc425803c8fda41012b73e2"
 dependencies = [
  "bitflags 2.13.1",
  "byteorder",
