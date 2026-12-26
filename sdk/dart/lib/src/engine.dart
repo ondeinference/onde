@@ -25,7 +25,11 @@ export 'frb_generated.dart/api.dart'
         OndeError_Inference,
         OndeError_Cancelled,
         OndeError_Other,
-        configureCacheDir;
+        configureCacheDir,
+        flushPulse,
+        setPulseDataDir,
+        setPulseKey,
+        setPulseSending;
 
 // ---------------------------------------------------------------------------
 // OndeChatEngine convenience wrapper
@@ -322,4 +326,22 @@ abstract final class OndeInference {
   /// Low-latency preset for memory-constrained mobile:
   /// `temperature=0.7`, `topP=0.95`, `maxTokens=128`.
   static SamplingConfig mobileSamplingConfig() => api.mobileSamplingConfig();
+
+  // ── Onde Pulse ───────────────────────────────────────────────────────
+
+  /// Turn Pulse on or off from now on; off deletes what is queued. The choice
+  /// is not saved, so call this with `false` on every start, after [init] and
+  /// before anything else.
+  static void setPulseSending(bool sending) =>
+      api.setPulseSending(sending: sending);
+
+  /// File reports under the app that owns this publishable key (`onde_pk_…`).
+  /// Anything else is ignored; never pass an inference API key.
+  static void setPulseKey(String? key) => api.setPulseKey(key: key);
+
+  /// Keep the Pulse queue in [path]. [setupCacheDir] already does on Android.
+  static void setPulseDataDir(String path) => api.setPulseDataDir(path: path);
+
+  /// Write the Pulse queue to disk, without using the network.
+  static void flushPulse() => api.flushPulse();
 }

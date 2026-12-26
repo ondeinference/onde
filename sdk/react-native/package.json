@@ -51,6 +51,7 @@
     "build/",
     "ios/OndeInference.podspec",
     "ios/OndeInferenceModule.swift",
+    "ios/PrivacyInfo.xcprivacy",
     "ios/rust/OndeReactNative.xcframework",
     "android/",
     "rust/Cargo.toml",
