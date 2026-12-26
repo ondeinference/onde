@@ -10,10 +10,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use fs4::FileExt;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::lock;
 use super::recorder::Entry;
 
 /// The most the queue of one app may hold.
@@ -109,7 +109,7 @@ impl Store {
     /// A random id for this installation, made once and kept in the directory.
     pub(crate) fn install_id(&self) -> io::Result<String> {
         let guard = open_lock(&self.dir.join("install.guard"))?;
-        FileExt::lock(&guard)?;
+        lock::lock(&guard)?;
         let path = self.dir.join("install-id");
         if let Ok(id) = fs::read_to_string(&path) {
             if Uuid::parse_str(id.trim()).is_ok() {
@@ -130,7 +130,7 @@ impl Store {
         }
         if self.lock.is_none() {
             let lock = open_lock(&lock_path(&path))?;
-            FileExt::lock(&lock)?;
+            lock::lock(&lock)?;
             self.lock = Some(lock);
         }
         let mut queue = Queue {
@@ -183,7 +183,7 @@ impl Store {
             let Ok(lock) = open_lock(&lock_path(&path)) else {
                 continue;
             };
-            if FileExt::try_lock(&lock).is_err() {
+            if lock::try_lock(&lock).is_err() {
                 continue;
             }
             let queue = fs::read(&path)
@@ -222,7 +222,7 @@ impl Store {
             if path.with_extension("json").exists() || !old(&path) {
                 continue;
             }
-            if open_lock(&path).is_ok_and(|lock| FileExt::try_lock(&lock).is_ok()) {
+            if open_lock(&path).is_ok_and(|lock| lock::try_lock(&lock).is_ok()) {
                 remove(&path);
             }
         }

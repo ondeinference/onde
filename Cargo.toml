@@ -150,10 +150,13 @@ tsync = "2"
 # UniFFI, `home` and the filesystem-backed modules are native-only; see the
 # "wasm32" section of the crate docs in src/lib.rs.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-fs4 = "1.1.1"
 home = "0.5.4"
 uniffi = { workspace = true, features = ["tokio"] }
 uuid = { version = "1.30.0", features = ["v4", "serde"] }
+
+# The Pulse queue's file locks. std has none on every Unix we build for.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
 
 [dependencies.smbcloud-gresiq-sdk]
 # 0.4.7 adds the document-gateway methods (upsert_document/get_collection) the

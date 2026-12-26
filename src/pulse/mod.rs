@@ -20,6 +20,8 @@
 
 mod client;
 mod events;
+#[allow(dead_code)]
+mod lock;
 // The offline queue. Not wired to the engine yet.
 #[allow(dead_code)]
 mod recorder;
