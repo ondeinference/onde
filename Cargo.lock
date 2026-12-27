@@ -1425,7 +1425,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.101.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3745,7 +3745,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "onde"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "anyhow",
  "cc",
@@ -3885,9 +3885,9 @@ dependencies = [
 
 [[package]]
 name = "onde-mistralrs-core"
-version = "0.9.6"
+version = "0.9.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40fc05573a7a15f901856e1b0c6341282693156cffbc05c6dfa9b9d49c0570eb"
+checksum = "ef16e9cb6d9186103ed9399103e73abdca9d631061044bc2360fddd1d0a7750d"
 dependencies = [
  "ahash",
  "akin",
@@ -4119,7 +4119,7 @@ dependencies = [
 
 [[package]]
 name = "onde-react-native"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "jni 0.21.1",
  "log",
