@@ -11,4 +11,4 @@
 # tvOS/visionOS/watchOS are tier-3 and still need `cargo +nightly -Z build-std`
 # with rust-src; that override is explicit in build-swift-xcframework.sh.
 [toolchain]
-channel = "1.94.0"
+channel = "1.95.0"
