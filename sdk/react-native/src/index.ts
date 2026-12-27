@@ -453,6 +453,34 @@ export function mobileSamplingConfig(): SamplingConfig {
   return parseSamplingConfig(OndeInferenceModule.mobileSamplingConfig());
 }
 
+// ── Onde Pulse ───────────────────────────────────────────────────────────────
+
+/**
+ * Turn Pulse on or off from now on; off deletes what is queued. The choice is
+ * not saved, so call this with `false` on every start, before anything else.
+ */
+export function setPulseSending(sending: boolean): void {
+  OndeInferenceModule.setPulseSending(sending);
+}
+
+/**
+ * File reports under the app that owns this publishable key (`onde_pk_…`).
+ * Anything else is ignored; never pass an inference API key.
+ */
+export function setPulseKey(key: string | null): void {
+  OndeInferenceModule.setPulseKey(key);
+}
+
+/** Keep the Pulse queue in `path`, a directory private to this app. */
+export function setPulseDataDir(path: string): void {
+  OndeInferenceModule.setPulseDataDir(path);
+}
+
+/** Write the Pulse queue to disk, without using the network. */
+export function flushPulse(): void {
+  OndeInferenceModule.flushPulse();
+}
+
 // ── Message constructors ───────────────────────────────────────────────────
 
 /** Create a system message. */

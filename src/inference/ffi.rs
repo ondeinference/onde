@@ -506,6 +506,34 @@ pub fn configure_cache_dir(path: String) {
 // Tests
 // ═══════════════════════════════════════════════════════════════════════════
 
+// ── Onde Pulse ──────────────────────────────────────────────────────────────
+
+/// Turn Pulse on or off from now on; off deletes what is queued. The choice is
+/// not saved, so call this with `false` on every start, before anything else.
+#[uniffi::export]
+pub fn set_pulse_sending(sending: bool) {
+    crate::pulse::set_sending(sending);
+}
+
+/// File reports under the app that owns this publishable key (`onde_pk_…`).
+/// Anything else is ignored; never pass an inference API key.
+#[uniffi::export]
+pub fn set_pulse_key(key: Option<String>) {
+    crate::pulse::set_key(key);
+}
+
+/// Keep the Pulse queue in `path`, a directory private to this app.
+#[uniffi::export]
+pub fn set_pulse_data_dir(path: String) {
+    crate::pulse::set_data_dir(path);
+}
+
+/// Write the Pulse queue to disk, without using the network.
+#[uniffi::export]
+pub fn flush_pulse() {
+    crate::pulse::flush();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -135,6 +135,71 @@ struct LoadedModel {
     sampling: SamplingConfig,
 }
 
+/// What it takes to report one reply to Pulse.
+#[cfg(onde_native)]
+struct ReplyReport {
+    model_id: String,
+    country: Option<String>,
+}
+
+#[cfg(onde_native)]
+impl ReplyReport {
+    /// Count the reply. `tokens` is the completion tokens and the milliseconds
+    /// spent generating them, where the model reported them.
+    fn finish(
+        self,
+        elapsed: std::time::Duration,
+        ttft_ms: Option<u64>,
+        status: crate::pulse::Status,
+        tokens: Option<(u64, u64)>,
+    ) {
+        let (completion_tokens, generation_ms) = tokens.unwrap_or_default();
+        crate::pulse::record_reply(
+            &self.model_id,
+            self.country.as_deref(),
+            crate::pulse::Reply {
+                status,
+                duration_ms: elapsed.as_millis() as u64,
+                ttft_ms,
+                completion_tokens,
+                generation_ms,
+            },
+        );
+    }
+}
+
+/// Completion tokens and generation time, as Pulse counts them.
+#[cfg(onde_native)]
+fn generated(usage: &mistralrs::Usage) -> (u64, u64) {
+    (
+        usage.completion_tokens as u64,
+        (f64::from(usage.total_completion_time_sec) * 1000.0) as u64,
+    )
+}
+
+/// Report a reply that arrives all at once, so it has no time to first token.
+#[cfg(onde_native)]
+fn finish_blocking<E>(
+    report: ReplyReport,
+    response: &Result<mistralrs::ChatCompletionResponse, E>,
+    elapsed: std::time::Duration,
+) {
+    let answered = response
+        .as_ref()
+        .ok()
+        .filter(|response| !response.choices.is_empty());
+    let status = match answered {
+        Some(_) => crate::pulse::Status::Success,
+        None => crate::pulse::Status::Error,
+    };
+    report.finish(
+        elapsed,
+        None,
+        status,
+        answered.map(|response| generated(&response.usage)),
+    );
+}
+
 /// An entry in the conversation history (internal only).
 /// Supports tool-related messages alongside regular text.
 #[cfg(onde_native)]
@@ -170,11 +235,6 @@ enum HistoryEntry {
 #[cfg(onde_native)]
 pub struct ChatEngine {
     inner: Mutex<Option<LoadedModel>>,
-    pulse: std::sync::OnceLock<Option<crate::pulse::PulseClient>>,
-    /// The Onde app UUID this engine reports telemetry for. Threaded into every
-    /// pulse event so the document store associates rows with the right app.
-    /// `None` for open-ended SDK consumers (UniFFI `OndeChatEngine`).
-    onde_app_id: Option<String>,
     /// Device-declared ISO 3166-1 alpha-2 country for the public Pulse globe
     /// (spec 0008). `None` writes no geography.
     pulse_country: Option<String>,
@@ -184,91 +244,42 @@ pub struct ChatEngine {
 impl ChatEngine {
     // ── Construction ─────────────────────────────────────────────────────
 
-    /// Create a new engine with no model loaded and no Onde app association.
-    /// Pulse telemetry is still enabled, but events carry no `onde_app_id`.
+    /// Create a new engine with no model loaded.
     pub fn new() -> Self {
-        Self::with_app_id(None)
-    }
-
-    /// Create a new engine that reports telemetry for a specific Onde app.
-    /// The app UUID is threaded into every pulse event so the document store
-    /// associates rows with the right app. Consumer apps that know their ID
-    /// call `ChatEngine::with_app_id(Some(smbcloud::onde_app_id()))`; the
-    /// UniFFI `OndeChatEngine` keeps calling `new()` (→ `None`).
-    pub fn with_app_id(onde_app_id: Option<String>) -> Self {
         crate::install_panic_hook_once();
         Self {
             inner: Mutex::new(None),
-            pulse: std::sync::OnceLock::new(),
-            onde_app_id,
             pulse_country: None,
         }
     }
 
-    /// Declare the device's country for Pulse geography. Pass the ISO 3166-1
-    /// alpha-2 region from the OS locale or time zone (for example `"SE"`),
-    /// never a full locale string or anything derived from the network.
+    /// The same as [`new`](Self::new). Since 1.8.0 Pulse reports are filed by
+    /// publishable key (`onde::pulse::set_key`), so the app id is not used.
+    pub fn with_app_id(_onde_app_id: Option<String>) -> Self {
+        Self::new()
+    }
+
+    /// Declare the device's country for Pulse. Pass the ISO 3166-1 alpha-2
+    /// region (for example `"SE"`), never a full locale string or anything
+    /// derived from the network. Without it the OS locale's region is used.
     ///
-    /// Only the country code is sent, as one observation per edge per UTC
-    /// day, and only when dual-write and an Onde app id are both enabled.
-    /// UniFFI hosts can set `ONDE_PULSE_COUNTRY` instead.
+    /// UniFFI hosts can set `ONDE_PULSE_COUNTRY` instead, and
+    /// `ONDE_DISABLE_PULSE_GEOGRAPHY=1` leaves the country out.
     pub fn with_pulse_country(mut self, country_code: Option<String>) -> Self {
         self.pulse_country = country_code;
         self
     }
 
-    /// Lazily initialise the pulse telemetry client.
-    ///
-    /// The underlying GresIQ SDK creates a `reqwest::Client`, which needs
-    /// a Tokio runtime.  `ChatEngine::new()` is called from a sync UniFFI
-    /// constructor where no runtime exists yet, so we defer creation to the
-    /// first async call site (e.g. `load_gguf_model` or `send_message`).
-    fn pulse(&self) -> Option<&crate::pulse::PulseClient> {
-        self.pulse
-            .get_or_init(|| {
-                let environment = Self::pulse_environment();
-                let edge_id =
-                    std::env::var("ONDE_EDGE_ID").unwrap_or_else(|_| "onde-unknown".to_string());
-                // Prefer the constructor-supplied app id; fall back to the
-                // ONDE_APP_ID env var so UniFFI consumers can opt in without a
-                // new constructor signature.
-                let onde_app_id = self.onde_app_id.clone().or_else(|| {
-                    std::env::var("ONDE_APP_ID")
-                        .ok()
-                        .filter(|id| !id.is_empty())
-                });
-                let country_code = self.pulse_country.clone().or_else(|| {
-                    std::env::var("ONDE_PULSE_COUNTRY")
-                        .ok()
-                        .filter(|code| !code.is_empty())
-                });
-                let client =
-                    crate::pulse::PulseClient::new(environment, edge_id, onde_app_id, country_code);
-
-                match &client {
-                    Some(_) => log::info!(
-                        "ChatEngine: pulse telemetry enabled (environment={environment})"
-                    ),
-                    None if crate::pulse::PulseClient::disabled_by_env() => {
-                        log::info!("ChatEngine: pulse telemetry disabled by ONDE_DISABLE_PULSE")
-                    }
-                    None => log::info!(
-                        "ChatEngine: pulse telemetry disabled \
-                         (GRESIQ_API_KEY / GRESIQ_API_SECRET not embedded at SDK build time)"
-                    ),
-                }
-
-                client
-            })
-            .as_ref()
-    }
-
-    /// Resolve the pulse environment from the `GRESIQ_ENVIRONMENT` env var.
-    /// Defaults to `Production` when the var is absent or unrecognised.
-    fn pulse_environment() -> smbcloud_gresiq_sdk::Environment {
-        match std::env::var("GRESIQ_ENVIRONMENT").as_deref() {
-            Ok("dev") => smbcloud_gresiq_sdk::Environment::Dev,
-            _ => smbcloud_gresiq_sdk::Environment::Production,
+    fn reply_report(&self, config: &LoadedModelConfig) -> ReplyReport {
+        let model_id = match config {
+            LoadedModelConfig::Gguf(c) => &c.model_id,
+            LoadedModelConfig::Uqff(c) => &c.model_id,
+            #[cfg(target_os = "macos")]
+            LoadedModelConfig::Isq(c) => &c.model_id,
+        };
+        ReplyReport {
+            model_id: model_id.clone(),
+            country: self.pulse_country.clone(),
         }
     }
 
@@ -438,7 +449,6 @@ impl ChatEngine {
 
         // Capture before config is moved into LoadedModel.
         let pulse_model_id = config.model_id.clone();
-        let pulse_model_name = config.display_name.clone();
 
         // Swap the new model in and take the old one out — all under the lock
         // so the engine is never seen as None by a concurrent prompt.  Then
@@ -456,11 +466,11 @@ impl ChatEngine {
         };
         drop(old_model); // free old weights outside the lock
 
-        if let Some(pulse) = self.pulse() {
-            pulse
-                .record_model_loaded(pulse_model_id, pulse_model_name, elapsed.as_millis() as u64)
-                .await;
-        }
+        crate::pulse::record_load(
+            &pulse_model_id,
+            self.pulse_country.as_deref(),
+            elapsed.as_millis() as u64,
+        );
 
         Ok(elapsed)
     }
@@ -600,7 +610,6 @@ impl ChatEngine {
         );
 
         let pulse_model_id = config.model_id.clone();
-        let pulse_model_name = config.display_name.clone();
 
         let old_model = {
             let mut guard = self.inner.lock().await;
@@ -614,11 +623,11 @@ impl ChatEngine {
         };
         drop(old_model);
 
-        if let Some(pulse) = self.pulse() {
-            pulse
-                .record_model_loaded(pulse_model_id, pulse_model_name, elapsed.as_millis() as u64)
-                .await;
-        }
+        crate::pulse::record_load(
+            &pulse_model_id,
+            self.pulse_country.as_deref(),
+            elapsed.as_millis() as u64,
+        );
 
         Ok(elapsed)
     }
@@ -815,6 +824,12 @@ impl ChatEngine {
             sampling.max_tokens,
         );
 
+        crate::pulse::record_load(
+            &config.model_id,
+            self.pulse_country.as_deref(),
+            elapsed.as_millis() as u64,
+        );
+
         let mut guard = self.inner.lock().await;
         *guard = Some(LoadedModel {
             model: Arc::new(model),
@@ -969,17 +984,12 @@ impl ChatEngine {
         let user_message = user_message.into();
 
         // ── 1. Snapshot model handle + build request, then release lock ──
-        let (model, request, pulse_model_id) = {
+        let (model, request, report) = {
             let guard = self.inner.lock().await;
             let loaded = guard.as_ref().ok_or(InferenceError::NoModelLoaded)?;
             let request = self::build_request(loaded, &user_message);
-            let pulse_model_id = match &loaded.config {
-                LoadedModelConfig::Gguf(c) => c.model_id.clone(),
-                LoadedModelConfig::Uqff(c) => c.model_id.clone(),
-                #[cfg(target_os = "macos")]
-                LoadedModelConfig::Isq(c) => c.model_id.clone(),
-            };
-            (loaded.model.clone(), request, pulse_model_id)
+            let report = self.reply_report(&loaded.config);
+            (loaded.model.clone(), request, report)
         }; // ← mutex released before inference
 
         log::info!(
@@ -989,14 +999,12 @@ impl ChatEngine {
 
         // ── 2. Run inference (potentially slow — mutex is NOT held) ──────
         let start = std::time::Instant::now();
-        let response =
-            model
-                .send_chat_request(request)
-                .await
-                .map_err(|e| InferenceError::Inference {
-                    reason: e.to_string(),
-                })?;
+        let response = model.send_chat_request(request).await;
         let elapsed = start.elapsed();
+        finish_blocking(report, &response, elapsed);
+        let response = response.map_err(|e| InferenceError::Inference {
+            reason: e.to_string(),
+        })?;
 
         let reply = response.choices[0]
             .message
@@ -1026,18 +1034,6 @@ impl ChatEngine {
             }
         }
 
-        if let Some(pulse) = self.pulse() {
-            pulse.record_inference(
-                pulse_model_id,
-                crate::pulse::next_request_id(),
-                elapsed.as_millis() as u64,
-                // A blocking request returns the whole completion at once,
-                // so there is no first-token moment to measure here.
-                None,
-                "success".to_string(),
-            );
-        }
-
         Ok(InferenceResult {
             text: reply,
             duration_secs: elapsed.as_secs_f64(),
@@ -1059,7 +1055,7 @@ impl ChatEngine {
         messages: Vec<ChatMessage>,
         sampling: Option<SamplingConfig>,
     ) -> Result<InferenceResult, InferenceError> {
-        let (model, request) = {
+        let (model, request, report) = {
             let guard = self.inner.lock().await;
             let loaded = guard.as_ref().ok_or(InferenceError::NoModelLoaded)?;
 
@@ -1079,18 +1075,17 @@ impl ChatEngine {
                 req = req.add_message(chat_role_to_mistral(&msg.role), &msg.content);
             }
 
-            (loaded.model.clone(), req)
+            let report = self.reply_report(&loaded.config);
+            (loaded.model.clone(), req, report)
         };
 
         let start = std::time::Instant::now();
-        let response =
-            model
-                .send_chat_request(request)
-                .await
-                .map_err(|e| InferenceError::Inference {
-                    reason: e.to_string(),
-                })?;
+        let response = model.send_chat_request(request).await;
         let elapsed = start.elapsed();
+        finish_blocking(report, &response, elapsed);
+        let response = response.map_err(|e| InferenceError::Inference {
+            reason: e.to_string(),
+        })?;
 
         let reply = response.choices[0]
             .message
@@ -1133,17 +1128,12 @@ impl ChatEngine {
     ) -> Result<tokio::sync::mpsc::Receiver<StreamChunk>, InferenceError> {
         let user_message = user_message.into();
 
-        let (model, request, pulse_model_id) = {
+        let (model, request, report) = {
             let guard = self.inner.lock().await;
             let loaded = guard.as_ref().ok_or(InferenceError::NoModelLoaded)?;
             let request = self::build_request(loaded, &user_message);
-            let pulse_model_id = match &loaded.config {
-                LoadedModelConfig::Gguf(c) => c.model_id.clone(),
-                LoadedModelConfig::Uqff(c) => c.model_id.clone(),
-                #[cfg(target_os = "macos")]
-                LoadedModelConfig::Isq(c) => c.model_id.clone(),
-            };
-            (loaded.model.clone(), request, pulse_model_id)
+            let report = self.reply_report(&loaded.config);
+            (loaded.model.clone(), request, report)
         };
 
         let (tx, rx) = tokio::sync::mpsc::channel::<StreamChunk>(64);
@@ -1163,9 +1153,6 @@ impl ChatEngine {
         let inner_ref: &'static Mutex<Option<LoadedModel>> = unsafe { &*inner_ptr };
 
         let user_msg_clone = user_message.clone();
-        // Cloning the pulse client is a pointer bump (Arc-backed reqwest
-        // client), so the task owns one rather than borrowing the engine.
-        let pulse = self.pulse().cloned();
 
         tokio::task::spawn(async move {
             // `model` is an `Arc<Model>` moved into this task, so it's owned.
@@ -1179,7 +1166,8 @@ impl ChatEngine {
                     let mut assembled = String::new();
                     let mut last_finish_reason = None;
                     let mut ttft_ms = None;
-                    let mut status = "success";
+                    let mut status = crate::pulse::Status::Success;
+                    let mut tokens = None;
 
                     // `Stream::next()` is an inherent async method on
                     // mistralrs::Stream that returns `Option<Response>`.
@@ -1187,6 +1175,9 @@ impl ChatEngine {
                     while let Some(response) = stream.next().await {
                         match response {
                             mistralrs::Response::Chunk(chunk) => {
+                                if let Some(ref usage) = chunk.usage {
+                                    tokens = Some(generated(usage));
+                                }
                                 if let Some(choice) = chunk.choices.first() {
                                     if let Some(ref text) = choice.delta.content {
                                         ttft_ms.get_or_insert_with(|| {
@@ -1204,7 +1195,7 @@ impl ChatEngine {
                                         // reading the rest. Stop generating and
                                         // keep only what the caller received.
                                         if sent.is_err() {
-                                            status = "cancelled";
+                                            status = crate::pulse::Status::Cancelled;
                                             break;
                                         }
                                     }
@@ -1220,17 +1211,17 @@ impl ChatEngine {
                             }
                             mistralrs::Response::InternalError(e) => {
                                 log::error!("ChatEngine stream internal error: {}", e);
-                                status = "error";
+                                status = crate::pulse::Status::Error;
                                 break;
                             }
                             mistralrs::Response::ValidationError(e) => {
                                 log::error!("ChatEngine stream validation error: {}", e);
-                                status = "error";
+                                status = crate::pulse::Status::Error;
                                 break;
                             }
                             mistralrs::Response::ModelError(msg, _) => {
                                 log::error!("ChatEngine stream model error: {}", msg);
-                                status = "error";
+                                status = crate::pulse::Status::Error;
                                 break;
                             }
                             _ => {
@@ -1254,18 +1245,8 @@ impl ChatEngine {
                         }
                     }
 
-                    // Streamed inferences were invisible to pulse until now;
-                    // only the blocking path reported. This is also the one
-                    // path that can supply a real TTFT.
-                    if let Some(pulse) = pulse {
-                        pulse.record_inference(
-                            pulse_model_id,
-                            crate::pulse::next_request_id(),
-                            started.elapsed().as_millis() as u64,
-                            ttft_ms,
-                            status.to_string(),
-                        );
-                    }
+                    // Streaming is where a real TTFT can be measured.
+                    report.finish(started.elapsed(), ttft_ms, status, tokens);
 
                     // Send the final "done" chunk.
                     let _ = tx
@@ -1278,15 +1259,7 @@ impl ChatEngine {
                 }
                 Err(e) => {
                     log::error!("ChatEngine: stream_chat_request failed: {}", e);
-                    if let Some(pulse) = pulse {
-                        pulse.record_inference(
-                            pulse_model_id,
-                            crate::pulse::next_request_id(),
-                            started.elapsed().as_millis() as u64,
-                            None,
-                            "error".to_string(),
-                        );
-                    }
+                    report.finish(started.elapsed(), None, crate::pulse::Status::Error, None);
                     let _ = tx
                         .send(StreamChunk {
                             delta: String::new(),
@@ -1339,11 +1312,12 @@ impl ChatEngine {
     ) -> Result<ToolAwareResult, InferenceError> {
         let user_message = user_message.into();
 
-        let (model, request) = {
+        let (model, request, report) = {
             let guard = self.inner.lock().await;
             let loaded = guard.as_ref().ok_or(InferenceError::NoModelLoaded)?;
             let request = build_request_with_tools(loaded, &user_message, tools);
-            (loaded.model.clone(), request)
+            let report = self.reply_report(&loaded.config);
+            (loaded.model.clone(), request, report)
         };
 
         log::info!(
@@ -1352,14 +1326,12 @@ impl ChatEngine {
         );
 
         let start = std::time::Instant::now();
-        let response =
-            model
-                .send_chat_request(request)
-                .await
-                .map_err(|e| InferenceError::Inference {
-                    reason: e.to_string(),
-                })?;
+        let response = model.send_chat_request(request).await;
         let elapsed = start.elapsed();
+        finish_blocking(report, &response, elapsed);
+        let response = response.map_err(|e| InferenceError::Inference {
+            reason: e.to_string(),
+        })?;
 
         let choice = &response.choices[0];
         let reply = choice
@@ -1418,11 +1390,12 @@ impl ChatEngine {
         results: Vec<ToolResult>,
         tools: Option<&[ToolDefinition]>,
     ) -> Result<ToolAwareResult, InferenceError> {
-        let (model, request) = {
+        let (model, request, report) = {
             let guard = self.inner.lock().await;
             let loaded = guard.as_ref().ok_or(InferenceError::NoModelLoaded)?;
             let request = build_tool_results_request(loaded, &results, tools);
-            (loaded.model.clone(), request)
+            let report = self.reply_report(&loaded.config);
+            (loaded.model.clone(), request, report)
         };
 
         log::info!(
@@ -1431,14 +1404,12 @@ impl ChatEngine {
         );
 
         let start = std::time::Instant::now();
-        let response =
-            model
-                .send_chat_request(request)
-                .await
-                .map_err(|e| InferenceError::Inference {
-                    reason: e.to_string(),
-                })?;
+        let response = model.send_chat_request(request).await;
         let elapsed = start.elapsed();
+        finish_blocking(report, &response, elapsed);
+        let response = response.map_err(|e| InferenceError::Inference {
+            reason: e.to_string(),
+        })?;
 
         let choice = &response.choices[0];
         let reply = choice
@@ -1506,13 +1477,15 @@ impl ChatEngine {
         tools: &[ToolDefinition],
         sampling: Option<SamplingConfig>,
     ) -> Result<CompletionResult, InferenceError> {
-        let (model, request) = {
+        let (model, request, report) = {
             let guard = self.inner.lock().await;
             let loaded = guard.as_ref().ok_or(InferenceError::NoModelLoaded)?;
             let sampling = sampling.as_ref().unwrap_or(&loaded.sampling);
+            let report = self.reply_report(&loaded.config);
             (
                 loaded.model.clone(),
                 build_turns_request(&turns, tools, sampling),
+                report,
             )
         };
 
@@ -1522,15 +1495,14 @@ impl ChatEngine {
             tools.len()
         );
         let start = std::time::Instant::now();
-        let response =
-            model
-                .send_chat_request(request)
-                .await
-                .map_err(|e| InferenceError::Inference {
-                    reason: e.to_string(),
-                })?;
+        let response = model.send_chat_request(request).await;
         let elapsed = start.elapsed();
 
+        finish_blocking(report, &response, elapsed);
+
+        let response = response.map_err(|e| InferenceError::Inference {
+            reason: e.to_string(),
+        })?;
         let choice = response
             .choices
             .first()
@@ -1644,11 +1616,12 @@ impl ChatEngine {
         results: Vec<ToolResult>,
         tools: Option<Vec<ToolDefinition>>,
     ) -> Result<tokio::sync::mpsc::Receiver<StreamChunk>, InferenceError> {
-        let (model, request) = {
+        let (model, request, report) = {
             let guard = self.inner.lock().await;
             let loaded = guard.as_ref().ok_or(InferenceError::NoModelLoaded)?;
             let request = build_tool_results_request(loaded, &results, tools.as_deref());
-            (loaded.model.clone(), request)
+            let report = self.reply_report(&loaded.config);
+            (loaded.model.clone(), request, report)
         };
 
         let (tx, rx) = tokio::sync::mpsc::channel::<StreamChunk>(64);
@@ -1661,26 +1634,39 @@ impl ChatEngine {
         let results_clone = results;
 
         tokio::task::spawn(async move {
+            let started = std::time::Instant::now();
             let stream_result = model.stream_chat_request(request).await;
 
             match stream_result {
                 Ok(mut stream) => {
                     let mut assembled = String::new();
                     let mut last_finish_reason = None;
+                    let mut ttft_ms = None;
+                    let mut status = crate::pulse::Status::Success;
+                    let mut tokens = None;
 
                     while let Some(response) = stream.next().await {
                         match response {
                             mistralrs::Response::Chunk(chunk) => {
+                                if let Some(ref usage) = chunk.usage {
+                                    tokens = Some(generated(usage));
+                                }
                                 if let Some(choice) = chunk.choices.first() {
                                     if let Some(ref text) = choice.delta.content {
+                                        ttft_ms.get_or_insert_with(|| {
+                                            started.elapsed().as_millis() as u64
+                                        });
                                         assembled.push_str(text);
-                                        let _ = tx
+                                        let sent = tx
                                             .send(StreamChunk {
                                                 delta: text.clone(),
                                                 done: false,
                                                 finish_reason: None,
                                             })
                                             .await;
+                                        if sent.is_err() {
+                                            status = crate::pulse::Status::Cancelled;
+                                        }
                                     }
                                     if let Some(ref reason) = choice.finish_reason {
                                         last_finish_reason = Some(reason.clone());
@@ -1690,19 +1676,24 @@ impl ChatEngine {
                             mistralrs::Response::Done(_) => break,
                             mistralrs::Response::InternalError(e) => {
                                 log::error!("stream_tool_results internal error: {}", e);
+                                status = crate::pulse::Status::Error;
                                 break;
                             }
                             mistralrs::Response::ValidationError(e) => {
                                 log::error!("stream_tool_results validation error: {}", e);
+                                status = crate::pulse::Status::Error;
                                 break;
                             }
                             mistralrs::Response::ModelError(msg, _) => {
                                 log::error!("stream_tool_results model error: {}", msg);
+                                status = crate::pulse::Status::Error;
                                 break;
                             }
                             _ => break,
                         }
                     }
+
+                    report.finish(started.elapsed(), ttft_ms, status, tokens);
 
                     // Persist to history.
                     {
@@ -1730,6 +1721,7 @@ impl ChatEngine {
                 }
                 Err(e) => {
                     log::error!("stream_tool_results failed: {}", e);
+                    report.finish(started.elapsed(), None, crate::pulse::Status::Error, None);
                     let _ = tx
                         .send(StreamChunk {
                             delta: String::new(),
@@ -2912,5 +2904,36 @@ mod tests {
         assert!(
             matches!(&entries[4], HistoryEntry::Text(m) if m.role == ChatRole::Assistant && m.content == "C, E, G, B.")
         );
+    }
+}
+
+#[cfg(all(test, onde_native))]
+mod reply_report_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_reply_is_counted_under_its_model_and_declared_country() {
+        let _lock = crate::pulse::SETTINGS_TEST_LOCK.lock().await;
+        crate::pulse::reset_settings();
+        crate::pulse::set_sending(true);
+        let mut config = GgufModelConfig::qwen25_1_5b();
+        config.model_id = "test/engine-hook".to_string();
+        let engine = ChatEngine::new().with_pulse_country(Some("IS".to_string()));
+
+        engine
+            .reply_report(&LoadedModelConfig::Gguf(config))
+            .finish(
+                std::time::Duration::from_millis(40),
+                Some(7),
+                crate::pulse::Status::Cancelled,
+                Some((12, 30)),
+            );
+
+        let bucket = crate::pulse::recorded("test/engine-hook").expect("counted");
+        assert_eq!(bucket.replies.cancelled, 1);
+        assert_eq!(bucket.completion_tokens, 12);
+        assert_eq!(bucket.generation_ms, 30);
+        assert_eq!(bucket.country.as_deref(), Some("IS"));
+        crate::pulse::reset_settings();
     }
 }

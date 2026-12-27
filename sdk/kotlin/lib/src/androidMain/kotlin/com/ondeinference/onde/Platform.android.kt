@@ -18,6 +18,8 @@ internal object AndroidPlatform : PlatformSupport {
     override fun setEnv(key: String, value: String) {
         Os.setenv(key, value, true)
     }
+    override fun pulseDataDir(dataDir: File): File = File(dataDir, "onde-pulse")
+
     // ensureNativeLoaded() is intentionally a no-op on Android.
     // The UniFFI-generated companion object calls System.loadLibrary("onde"),
     // which loads the correct ABI from the APK's lib/ directory automatically.

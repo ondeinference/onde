@@ -1,6 +1,6 @@
 [package]
 name = "onde"
-version = "1.7.0"
+version = "1.8.0"
 edition = "2021"
 description = "On-device AI inference: LLM chat, tool calling and image generation, on every platform."
 license = "MIT OR Apache-2.0"
@@ -64,14 +64,14 @@ crate-type = ["lib", "cdylib", "staticlib"]
 [target.'cfg(target_os = "android")'.dependencies]
 hf-hub = { version = "0.4", features = ["tokio", "rustls-tls"], default-features = false }
 mistralrs = { version = "0.9.5", package = "onde-mistralrs", features = [] }
-mistralrs-core = { version = "0.9.6", package = "onde-mistralrs-core", features = [] }
+mistralrs-core = { version = "0.9.7", package = "onde-mistralrs-core", features = [] }
 
 # iOS: Metal-accelerated inference; hf-hub + mistralrs-core needed for
 # GLOBAL_HF_CACHE sandbox workaround (~/.cache is outside the container).
 [target.'cfg(target_os = "ios")'.dependencies]
 hf-hub = { version = "0.4", features = ["tokio", "rustls-tls"], default-features = false }
 mistralrs = { version = "0.9.5", package = "onde-mistralrs", features = ["metal"] }
-mistralrs-core = { version = "0.9.6", package = "onde-mistralrs-core", features = ["metal"] }
+mistralrs-core = { version = "0.9.7", package = "onde-mistralrs-core", features = ["metal"] }
 
 # Linux: CPU-only baseline (no GPU features).
 # For NVIDIA GPU builds, patch this to features = ["cuda"] in CI before building.
@@ -87,14 +87,14 @@ mistralrs = { version = "0.9.5", package = "onde-mistralrs", features = ["metal"
 [target.'cfg(target_os = "tvos")'.dependencies]
 hf-hub = { version = "0.4", features = ["tokio", "rustls-tls"], default-features = false }
 mistralrs = { version = "0.9.5", package = "onde-mistralrs", features = ["metal"] }
-mistralrs-core = { version = "0.9.6", package = "onde-mistralrs-core", features = ["metal"] }
+mistralrs-core = { version = "0.9.7", package = "onde-mistralrs-core", features = ["metal"] }
 
 # visionOS: Metal-accelerated inference (Apple Vision Pro has M2 GPU);
 # hf-hub + mistralrs-core needed for GLOBAL_HF_CACHE sandbox workaround.
 [target.'cfg(target_os = "visionos")'.dependencies]
 hf-hub = { version = "0.4", features = ["tokio", "rustls-tls"], default-features = false }
 mistralrs = { version = "0.9.5", package = "onde-mistralrs", features = ["metal"] }
-mistralrs-core = { version = "0.9.6", package = "onde-mistralrs-core", features = ["metal"] }
+mistralrs-core = { version = "0.9.7", package = "onde-mistralrs-core", features = ["metal"] }
 
 # watchOS: Metal-accelerated inference (Apple Watch Series 4+ has Apple GPU);
 # hf-hub + mistralrs-core needed for GLOBAL_HF_CACHE sandbox workaround.
@@ -102,7 +102,7 @@ mistralrs-core = { version = "0.9.6", package = "onde-mistralrs-core", features 
 [target.'cfg(target_os = "watchos")'.dependencies]
 hf-hub = { version = "0.4", features = ["tokio", "rustls-tls"], default-features = false }
 mistralrs = { version = "0.9.5", package = "onde-mistralrs", features = ["metal"] }
-mistralrs-core = { version = "0.9.6", package = "onde-mistralrs-core", features = ["metal"] }
+mistralrs-core = { version = "0.9.7", package = "onde-mistralrs-core", features = ["metal"] }
 
 # Windows: CPU-only baseline (no GPU features).
 # For NVIDIA GPU builds, patch this to features = ["cuda"] in CI before building.
@@ -151,11 +151,16 @@ tsync = "2"
 # "wasm32" section of the crate docs in src/lib.rs.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 home = "0.5.4"
+sys-locale = "0.3.2"
 uniffi = { workspace = true, features = ["tokio"] }
+uuid = { version = "1.30.0", features = ["v4", "serde"] }
+
+# The Pulse queue's file locks. std has none on every Unix we build for.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
 
 [dependencies.smbcloud-gresiq-sdk]
-# 0.4.7 adds the document-gateway methods (upsert_document/get_collection) the
-# M2 dual-write path uses. See ADR-0003 M2.
+# Its `Environment` type is in the signature of `ChatEngine::load_assigned_model`.
 workspace = true
 # path = "../smbcloud-cli/crates/smbcloud-gresiq-sdk"
 
@@ -168,14 +173,14 @@ dotenvy = "0.15"
 uniffi = { workspace = true, features = ["build"] }
 
 # The target-conditional mistralrs deps above resolve to the published
-# onde-mistralrs{,-core} 0.9.5 and 0.9.6 crates (setoelkahfi/mistral.rs fork,
+# onde-mistralrs{,-core} 0.9.5 and 0.9.6 crates (ondeinference/mistral.rs fork,
 # fix/all-platform-fixes, synced with upstream 0.9.5). Those in turn pull
 # onde-candle-{core,nn} 0.11.0 (candle rev 27f20fea published under new names;
 # upstream mistral.rs needs post-0.11.0 candle APIs no released candle has).
 # To test unpublished fork changes without editing this file, patch by the real
 # package name from the command line (a [patch.crates-io] rename is silently
 # ignored, but a patch keyed on the onde-* name works):
-#   cargo check --config 'patch.crates-io.onde-mistralrs.git="https://github.com/setoelkahfi/mistral.rs"' \
+#   cargo check --config 'patch.crates-io.onde-mistralrs.git="https://github.com/ondeinference/mistral.rs"' \
 #               --config 'patch.crates-io.onde-mistralrs.branch="fix/all-platform-fixes"'
 # and the same for onde-mistralrs-core. Do not commit the Cargo.lock that results.
 
@@ -195,4 +200,4 @@ uniffi = { workspace = true, features = ["build"] }
 # onde-tqdm fork crate; from 0.9.4 it comes from upstream tqdm 0.8.1, which
 # carries the merged crossterm bump. onde-tqdm is retired.
 [patch.crates-io]
-sysctl = { git = "https://github.com/setoelkahfi/sysctl-rs.git", branch = "feature/watchos-0.6" }
+sysctl = { git = "https://github.com/ondeinference/sysctl-rs.git", branch = "feature/watchos-0.6" }

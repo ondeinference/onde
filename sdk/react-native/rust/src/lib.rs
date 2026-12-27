@@ -114,6 +114,36 @@ pub extern "C" fn onde_engine_destroy(engine: *mut c_void) {
     }
 }
 
+// ── Onde Pulse ──────────────────────────────────────────────────────────────
+
+/// Turn Pulse on or off from now on; off deletes what is queued. The choice is
+/// not saved.
+#[no_mangle]
+pub extern "C" fn onde_set_pulse_sending(sending: bool) {
+    onde::pulse::set_sending(sending);
+}
+
+/// File reports under the app that owns this publishable key (`onde_pk_…`).
+/// Pass null to report anonymously.
+#[no_mangle]
+pub extern "C" fn onde_set_pulse_key(key: *const c_char) {
+    onde::pulse::set_key(nullable_str(key));
+}
+
+/// Keep the Pulse queue in `path`, a directory private to this app.
+#[no_mangle]
+pub extern "C" fn onde_set_pulse_data_dir(path: *const c_char) {
+    if let Some(path) = nullable_str(path) {
+        onde::pulse::set_data_dir(path);
+    }
+}
+
+/// Write the Pulse queue to disk, without using the network.
+#[no_mangle]
+pub extern "C" fn onde_flush_pulse() {
+    onde::pulse::flush();
+}
+
 /// Load the platform-default GGUF model.
 ///
 /// # Parameters
@@ -689,6 +719,46 @@ mod android {
         // Free the C string.
         onde_free_string(ptr);
         result
+    }
+
+    // ── Onde Pulse ───────────────────────────────────────────────────────
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_ondeinference_OndeInferenceModule_nativeSetPulseSending(
+        _env: JNIEnv,
+        _class: JClass,
+        sending: jboolean,
+    ) {
+        onde_set_pulse_sending(sending != JNI_FALSE);
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_ondeinference_OndeInferenceModule_nativeSetPulseKey(
+        mut env: JNIEnv,
+        _class: JClass,
+        key: JString,
+    ) {
+        let key = jstring_to_cstring(&mut env, &key);
+        onde_set_pulse_key(key.as_ref().map_or(std::ptr::null(), |key| key.as_ptr()));
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_ondeinference_OndeInferenceModule_nativeSetPulseDataDir(
+        mut env: JNIEnv,
+        _class: JClass,
+        path: JString,
+    ) {
+        if let Some(path) = jstring_to_cstring(&mut env, &path) {
+            onde_set_pulse_data_dir(path.as_ptr());
+        }
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_ondeinference_OndeInferenceModule_nativeFlushPulse(
+        _env: JNIEnv,
+        _class: JClass,
+    ) {
+        onde_flush_pulse();
     }
 
     // ── Engine lifecycle ─────────────────────────────────────────────────

@@ -267,7 +267,7 @@ fails. Must also test a full `flutter build` periodically.
 ### 3. Fork branch divergence
 
 All `mistralrs` deps point to a fork:
-`git = "https://github.com/setoelkahfi/mistral.rs"`, branch
+`git = "https://github.com/ondeinference/mistral.rs"`, branch
 `fix/all-platform-fixes`. If that branch is rebased, deleted, or diverges from
 upstream, **all** platforms break.
 
@@ -370,7 +370,7 @@ Any other match means a sandboxed path is using the wrong subdirectory.
 The short version: our PRs aren't merged yet.
 
 `onde` depends on a personal fork of Eric Buehler's `mistral.rs`, kept at
-`github.com/setoelkahfi/mistral.rs` on the `fix/all-platform-fixes` branch.
+`github.com/ondeinference/mistral.rs` on the `fix/all-platform-fixes` branch.
 The fork is ahead of upstream by ~41 commits carrying fixes that only matter
 for Apple and Android targets — things upstream hasn't needed to care about:
 
@@ -459,7 +459,7 @@ candle-metal-kernels = { version = "0.11.0" }   # unchanged at rev -> official
 > Testing before publish: keep onde on the registry form
 > (`version = "0.9.5", package = "onde-mistralrs{,-core}"`) and patch by the real
 > package name from the command line, e.g. `cargo check --config
-> 'patch.crates-io.onde-mistralrs.git="https://github.com/setoelkahfi/mistral.rs"'
+> 'patch.crates-io.onde-mistralrs.git="https://github.com/ondeinference/mistral.rs"'
 > --config 'patch.crates-io.onde-mistralrs.branch="fix/all-platform-fixes"'`
 > (repeat for `onde-mistralrs-core`). A `[patch.crates-io]` rename of `mistralrs`
 > is silently ignored. `cargo package -p <the 12 crates>` in the fork verifies
@@ -471,7 +471,7 @@ candle-metal-kernels = { version = "0.11.0" }   # unchanged at rev -> official
 First, see how far the fork has drifted from upstream:
 
 ```bash
-curl -s "https://api.github.com/repos/setoelkahfi/mistral.rs/compare/EricLBuehler:mistral.rs:master...setoelkahfi:mistral.rs:fix%2Fall-platform-fixes" \
+curl -s "https://api.github.com/repos/ondeinference/mistral.rs/compare/EricLBuehler:mistral.rs:master...ondeinference:mistral.rs:fix%2Fall-platform-fixes" \
   | python3 -c "import sys,json; d=json.load(sys.stdin); print('ahead:', d['ahead_by'], 'behind:', d['behind_by'])"
 ```
 
@@ -484,7 +484,7 @@ The rename lives in the workspace dep table (`package = "onde-..."` on each
 entry, local dep keys unchanged so imports stay `mistralrs_*`).
 
 ```bash
-# 1. Edit the root Cargo.toml in setoelkahfi/mistral.rs
+# 1. Edit the root Cargo.toml in ondeinference/mistral.rs
 #    bump version, e.g. 0.9.0 → 0.9.1
 
 # 2. Publish in dependency order (leaves first):
@@ -564,49 +564,18 @@ the registry.
 
 ---
 
-### GresIQ credentials and `HF_TOKEN`
+### `HF_TOKEN` and Pulse
 
-People building `onde` from crates.io don't need to do anything about secrets.
-Here's why.
+People building `onde` from crates.io don't need any secret. `build.rs` passes
+`HF_TOKEN` to the compiler for `option_env!()` in `token.rs`; without it the
+token is read from `~/.cache/huggingface/token` at runtime. XCFramework builds
+need it baked in, because there is no writable filesystem to read it from.
 
-`build.rs` passes credentials to the compiler via `option_env!()`. That macro
-resolves at compile time — if the env var isn't set, it compiles to `None` and
-the feature that needs it is silently disabled. No crash, no partial state, no
-mystery error at runtime.
+Pulse needs no secret. It is on in every build unless `ONDE_DISABLE_PULSE=1` or
+`pulse::set_sending(false)`, so CI sets the variable. Run local tests that load
+a model with it too, or they are counted on the public site.
 
-```rust
-// pulse/client.rs — GresIQ telemetry (Onde Inference internal infrastructure)
-const EMBEDDED_API_KEY_DEV: Option<&str> = option_env!("GRESIQ_API_KEY_DEV");
-const EMBEDDED_API_SECRET_DEV: Option<&str> = option_env!("GRESIQ_API_SECRET_DEV");
-
-// token.rs — HuggingFace Hub authentication
-const BUILD_TIME_HF_TOKEN: Option<&str> = option_env!("HF_TOKEN");
-```
-
-Who gets what:
-
-| Who is building | Env vars present? | What happens |
-|-----------------|-------------------|--------------|
-| Our CI (official builds) | yes, via GitHub secrets | telemetry on; HF token baked into binary |
-| Someone who ran `cargo add onde` | no | telemetry off; HF token read from `~/.cache/huggingface/token` at runtime |
-| iOS/tvOS builds via XCFramework | yes, via `.env` file | HF token baked in — required because there's no writable filesystem on device |
-
-The GresIQ credentials are Onde Inference's own infrastructure secrets — they
-exist so the SDK can phone home for usage telemetry on official builds. External
-consumers don't have them, don't need them, and won't be affected by not having
-them.
-
-Never put `GRESIQ_API_KEY_*` or `HF_TOKEN` in `README.md`, `.env.example`, or
-any committed file. The `.env` in the crate root is git-ignored for a reason:
-
-```bash
-# onde/.env — git-ignored, never commit
-GRESIQ_API_KEY_DEV=...
-GRESIQ_API_SECRET_DEV=...
-GRESIQ_API_KEY_PRODUCTION=...
-GRESIQ_API_SECRET_PRODUCTION=...
-HF_TOKEN=hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-```
+Never put `HF_TOKEN` in `README.md`, `.env.example`, or any committed file.
 
 ---
 
@@ -617,8 +586,8 @@ publishing, uncomment the patch block in `onde/Cargo.toml`:
 
 ```toml
 [patch.crates-io]
-onde-mistralrs      = { git = "https://github.com/setoelkahfi/mistral.rs", branch = "fix/all-platform-fixes", package = "mistralrs" }
-onde-mistralrs-core = { git = "https://github.com/setoelkahfi/mistral.rs", branch = "fix/all-platform-fixes", package = "mistralrs-core" }
+onde-mistralrs      = { git = "https://github.com/ondeinference/mistral.rs", branch = "fix/all-platform-fixes", package = "mistralrs" }
+onde-mistralrs-core = { git = "https://github.com/ondeinference/mistral.rs", branch = "fix/all-platform-fixes", package = "mistralrs-core" }
 ```
 
 Re-comment it before running `cargo publish`. Cargo strips `[patch.crates-io]`

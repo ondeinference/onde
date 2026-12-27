@@ -16,6 +16,9 @@ Pod::Spec.new do |s|
     'EXCLUDED_ARCHS[sdk=iphonesimulator*]'   => 'i386',
   }
   s.swift_version = '5.0'
+  s.resource_bundles = {
+    'onde_inference_privacy' => ['onde_inference/Sources/onde_inference/PrivacyInfo.xcprivacy']
+  }
 
   s.script_phases = [
     {

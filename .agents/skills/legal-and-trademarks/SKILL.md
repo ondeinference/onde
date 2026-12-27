@@ -177,7 +177,7 @@ This is standard open-source brand protection and is consistent with how the Apa
 Onde depends on a personal fork of `mistral.rs` by Eric Buehler:
 
 ```toml
-mistralrs = { git = "https://github.com/setoelkahfi/mistral.rs",
+mistralrs = { git = "https://github.com/ondeinference/mistral.rs",
               branch = "fix/all-platform-fixes", ... }
 ```
 
@@ -186,7 +186,7 @@ mistralrs = { git = "https://github.com/setoelkahfi/mistral.rs",
 1. **Preserve the upstream LICENSE** — `mistral.rs/LICENSE` must remain intact and contain `Copyright (c) 2024 Eric Buehler`. Never alter it.
 2. **Pin to a commit SHA, not a branch** — branches can be force-pushed or deleted. For any production release, the dependency must be pinned:
    ```toml
-   mistralrs = { git = "https://github.com/setoelkahfi/mistral.rs", rev = "<commit-sha>" }
+   mistralrs = { git = "https://github.com/ondeinference/mistral.rs", rev = "<commit-sha>" }
    ```
 3. **Upstream-first policy** — fixes that are not Onde-specific should be submitted as PRs to `EricLBuehler/mistral.rs`. Maintaining a long-lived divergent fork creates legal ambiguity about authorship of patches.
 4. **NOTICE file** — if Onde ever produces an Apache 2.0 binary distribution (e.g., via PyPI), a `NOTICE` file must include: *"This product includes software developed by Eric Buehler (mistral.rs)."*

@@ -1,3 +1,8 @@
+## 1.8.0
+
+- New: `setPulseSending`, `setPulseKey`, `setPulseDataDir` and `flushPulse`. Onde Pulse reports anonymous usage counts by default. `setPulseSending(false)` turns it off and the choice is not saved, so call it on every start before loading a model. See the root changelog for what a report holds.
+- The Android wrapper sets the Pulse queue directory itself.
+
 ## 1.7.0
 
 - No changes to this SDK. The release adds the Rust-only `speech` feature, which the Kotlin bindings do not expose.

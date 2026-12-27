@@ -93,6 +93,8 @@ class OndeInference internal constructor(
         platform.setEnv("HUGGINGFACE_HUB_CACHE", hfHubCache.absolutePath)
         platform.setEnv("TMPDIR",                tmpDir.absolutePath)
 
+        platform.pulseDataDir(dataDir)?.let { uniffi.onde.setPulseDataDir(it.absolutePath) }
+
         configured = true
     }
 

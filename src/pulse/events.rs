@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-/// What gets sent to GresIQ when a model finishes loading.
+/// The model-load event of Pulse before 1.8.0. The SDK no longer sends it.
 #[derive(Debug, Clone, Serialize)]
 pub struct ModelLoadedEvent {
     /// Which machine this is. Keep it stable across restarts — change it
@@ -21,7 +21,7 @@ pub struct ModelLoadedEvent {
     pub onde_app_id: Option<String>,
 }
 
-/// What gets sent to GresIQ after each `send_message` or `generate`.
+/// The reply event of Pulse before 1.8.0. The SDK no longer sends it.
 #[derive(Debug, Clone, Serialize)]
 pub struct InferenceEvent {
     /// Same edge as in `ModelLoadedEvent`.

@@ -23,10 +23,7 @@ jobs:
     runs-on: macos-26
 
     env:
-      GRESIQ_API_KEY_DEV: ${{ secrets.GRESIQ_API_KEY_DEV }}
-      GRESIQ_API_SECRET_DEV: ${{ secrets.GRESIQ_API_SECRET_DEV }}
-      GRESIQ_API_KEY_PRODUCTION: ${{ secrets.GRESIQ_API_KEY_PRODUCTION }}
-      GRESIQ_API_SECRET_PRODUCTION: ${{ secrets.GRESIQ_API_SECRET_PRODUCTION }}
+      ONDE_DISABLE_PULSE: "1"
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
 
     steps:

@@ -30,26 +30,16 @@ fn main() {
         build_speech_bridge();
     }
 
-    // SDK credentials
-    // Load .env from the onde crate root so pulse/client.rs can read these
-    // through option_env!(). Consumer apps do not set them. They belong to
-    // Onde Inference's own infrastructure.
+    // Build-time settings
+    // Load .env from the onde crate root so option_env!() can read HF_TOKEN.
     println!("cargo:rerun-if-changed=.env");
     let _ = dotenvy::from_filename(
         std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join(".env"),
     );
-    for var in [
-        "GRESIQ_API_KEY_DEV",
-        "GRESIQ_API_SECRET_DEV",
-        "GRESIQ_API_KEY_PRODUCTION",
-        "GRESIQ_API_SECRET_PRODUCTION",
-        "HF_TOKEN",
-    ] {
-        println!("cargo:rerun-if-env-changed={var}");
-        if let Ok(val) = std::env::var(var) {
-            if !val.is_empty() {
-                println!("cargo:rustc-env={var}={val}");
-            }
+    println!("cargo:rerun-if-env-changed=HF_TOKEN");
+    if let Ok(val) = std::env::var("HF_TOKEN") {
+        if !val.is_empty() {
+            println!("cargo:rustc-env=HF_TOKEN={val}");
         }
     }
 

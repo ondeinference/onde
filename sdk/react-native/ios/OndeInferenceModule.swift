@@ -8,6 +8,19 @@ private let ondeAppGroupIdentifier = "group.com.ondeinference.apps"
 
 // MARK: - Rust C FFI declarations
 
+// Onde Pulse
+@_silgen_name("onde_set_pulse_sending")
+func onde_set_pulse_sending(_ sending: Bool)
+
+@_silgen_name("onde_set_pulse_key")
+func onde_set_pulse_key(_ key: UnsafePointer<CChar>?)
+
+@_silgen_name("onde_set_pulse_data_dir")
+func onde_set_pulse_data_dir(_ path: UnsafePointer<CChar>)
+
+@_silgen_name("onde_flush_pulse")
+func onde_flush_pulse()
+
 // Engine lifecycle
 @_silgen_name("onde_engine_create")
 func onde_engine_create() -> UnsafeMutableRawPointer?
@@ -245,6 +258,28 @@ public class OndeInferenceModule: Module {
 
     public func definition() -> ModuleDefinition {
         Name("OndeInference")
+
+        // -- Onde Pulse --
+
+        Function("setPulseSending") { (sending: Bool) in
+            onde_set_pulse_sending(sending)
+        }
+
+        Function("setPulseKey") { (key: String?) in
+            if let key = key {
+                key.withCString { onde_set_pulse_key($0) }
+            } else {
+                onde_set_pulse_key(nil)
+            }
+        }
+
+        Function("setPulseDataDir") { (path: String) in
+            path.withCString { onde_set_pulse_data_dir($0) }
+        }
+
+        Function("flushPulse") {
+            onde_flush_pulse()
+        }
 
         OnCreate {
             do {

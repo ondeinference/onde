@@ -19,6 +19,12 @@ export interface OndeInferenceNativeModule {
   clearHistory(): number;
   pushHistory(messageJson: string): void;
 
+  // Onde Pulse
+  setPulseSending(sending: boolean): void;
+  setPulseKey(key: string | null): void;
+  setPulseDataDir(path: string): void;
+  flushPulse(): void;
+
   // Async (returns JSON strings)
   loadDefaultModel(
     systemPrompt: string | null,

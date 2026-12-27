@@ -1,6 +1,6 @@
 {
   "name": "@ondeinference/react-native",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "On-device LLM inference for React Native. Run open-weight models such as Qwen locally with Metal on iOS, CPU on Android. No cloud, no API key.",
   "main": "build/index.js",
   "types": "build/index.d.ts",
@@ -51,6 +51,7 @@
     "build/",
     "ios/OndeInference.podspec",
     "ios/OndeInferenceModule.swift",
+    "ios/PrivacyInfo.xcprivacy",
     "ios/rust/OndeReactNative.xcframework",
     "android/",
     "rust/Cargo.toml",
