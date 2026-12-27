@@ -82,7 +82,7 @@ By default the app pulls `onde-inference` from Maven Central. If you want to tes
 
 ```kotlin
 // instead of:
-implementation("com.ondeinference:onde-inference:1.8.0")
+implementation("com.ondeinference:onde-inference:1.9.0")
 
 // use:
 implementation(project(":lib"))
