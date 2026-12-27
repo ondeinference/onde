@@ -1,3 +1,7 @@
+## 1.9.0
+
+- The inference engine is synced with upstream mistral.rs. No API change.
+
 ## 1.8.0
 
 - New: `setPulseSending`, `setPulseKey`, `setPulseDataDir` and `flushPulse`. Onde Pulse reports anonymous usage counts by default. `setPulseSending(false)` turns it off and the choice is not saved, so call it on every start before loading a model. See the root changelog for what a report holds.

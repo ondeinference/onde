@@ -386,7 +386,7 @@ impl ChatEngine {
         {
             builder = builder
                 .with_max_num_seqs(1)
-                .with_prefix_cache_n(None)
+                .with_prefix_cache_n(mistralrs::PrefixCacheCapacity::DISABLED)
                 .with_no_kv_cache()
                 .with_max_model_len(512);
         }
@@ -557,7 +557,7 @@ impl ChatEngine {
         {
             builder = builder
                 .with_max_num_seqs(1)
-                .with_prefix_cache_n(None)
+                .with_prefix_cache_n(mistralrs::PrefixCacheCapacity::DISABLED)
                 .with_no_kv_cache()
                 .with_max_model_len(512);
         }
