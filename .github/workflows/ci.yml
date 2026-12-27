@@ -41,6 +41,7 @@ jobs:
     outputs:
       rust: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.rust == 'true' }}
       dart: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.dart == 'true' }}
+      react_native: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.react_native == 'true' }}
       release: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.release == 'true' }}
       workflows: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.workflows == 'true' }}
     steps:
@@ -63,6 +64,9 @@ jobs:
               - ".github/workflows/ci.yml"
             dart:
               - "sdk/dart/**"
+              - ".github/workflows/ci.yml"
+            react_native:
+              - "sdk/react-native/**"
               - ".github/workflows/ci.yml"
             release:
               - "Cargo.toml"
@@ -157,6 +161,22 @@ jobs:
       - name: Dry-run Dart publish
         working-directory: sdk/dart
         run: flutter pub publish --dry-run
+
+  react-native-sdk:
+    name: React Native SDK (TypeScript)
+    needs: changes
+    if: needs.changes.outputs.react_native == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compile the package
+        working-directory: sdk/react-native
+        run: |
+          npm ci --ignore-scripts
+          npm run build
 
   fmt:
     name: Format
@@ -267,6 +287,31 @@ jobs:
           key: linux-x86_64
       - run: cargo check --target x86_64-unknown-linux-gnu
 
+  # What a new project gets: no lockfile, so every dependency resolves to its
+  # newest compatible release, and none of this repo's [patch.crates-io]. A
+  # failure here can come from a dependency's release rather than from the diff.
+  check-new-project:
+    name: Check (new project, no lockfile)
+    needs: toolchain
+    runs-on: ubuntu-latest
+    env:
+      ONDE_DISABLE_PULSE: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ needs.toolchain.outputs.channel }}
+      - name: Build a project that depends on onde
+        env:
+          RUSTUP_TOOLCHAIN: ${{ needs.toolchain.outputs.channel }}
+        run: |
+          project="$RUNNER_TEMP/new-project"
+          cargo new --quiet --vcs none "$project"
+          cd "$project"
+          cargo add --quiet --path "$GITHUB_WORKSPACE" onde
+          echo 'fn main() { let _ = onde::inference::ChatEngine::new(); }' > src/main.rs
+          cargo check
+
   # Builds the browser engine (src/inference/web) for wasm32-unknown-unknown, so
   # its signatures cannot drift from the native ChatEngine (ed-agent builds
   # against both). The headless-browser smoke test in tests/web_smoke.rs
@@ -355,7 +400,7 @@ jobs:
   ci:
     name: CI status
     if: always()
-    needs: [changes, toolchain, preflight, actionlint, dart-sdk, fmt, lint-test, check-apple, check-linux, check-wasm32, check-android, check-windows]
+    needs: [changes, toolchain, preflight, actionlint, dart-sdk, react-native-sdk, fmt, lint-test, check-apple, check-linux, check-new-project, check-wasm32, check-android, check-windows]
     runs-on: ubuntu-latest
     steps:
       - name: Every needed job succeeded or was skipped

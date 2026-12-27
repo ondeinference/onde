@@ -1,3 +1,13 @@
+## 1.9.0
+
+The inference engine is synced with upstream mistral.rs (`onde-mistralrs` 0.10.0). The public API is unchanged.
+
+* New projects build again with Rust older than 1.100. Without a lockfile, 1.8.0 now pulls in `smallvec` 2.0.0, which needs 1.100. The minimum is now Rust 1.95.
+* On macOS, Windows and Linux, GGUF models follow `HF_HOME` and `HF_HUB_CACHE`. Earlier releases ignored both and always used `~/.cache/huggingface/hub`. An app that sets either one downloads its GGUF models once more, into that folder. The old copy is not removed.
+* On macOS, the memory a loaded model takes can differ from 1.8.0 in either direction, because the cache is sized from free memory. In our runs Qwen 3 0.6B took 6.9 to 9.1 GB (4.1 GB before) and Qwen 2.5 Coder 3B took 7.7 GB (10 GB before).
+* A partly downloaded file in the model cache is no longer linked as if it were the finished model.
+* Known issue, in earlier releases too: a new Rust project without a lockfile does not compile for iOS and the other Apple targets except macOS, because `sysinfo` 0.36 needs items that `libc` 0.2.190 removed there. Until that is fixed, run `cargo update -p tokio --precise 1.54.1`, then the same for `mio` 1.2.4 and `libc` 0.2.189. The Swift, Kotlin, Dart and React Native packages are not affected.
+
 ## 1.8.0
 
 Onde Pulse is rebuilt to work offline. Read this before upgrading: **it reports by default**, including from builds of your own from crates.io, which earlier releases did not.

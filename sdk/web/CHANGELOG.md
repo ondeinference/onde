@@ -1,3 +1,7 @@
+## 1.9.0
+
+- No changes to this SDK. The browser engine does not use mistral.rs.
+
 ## 1.8.0
 
 - No changes to this SDK. Onde Pulse is not part of the browser build.

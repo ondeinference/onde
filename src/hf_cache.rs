@@ -302,7 +302,16 @@ pub fn ensure_model_cache_dir(model_id: &str) {
     }
 }
 
-/// Remove stale `.lock` and orphaned `.part` files from the HF cache
+/// Whether a file in `blobs/` is a lock or an unfinished download rather than a
+/// complete blob. hf-hub writes `<hash>.part`. The Python client and hf-hub 1.x
+/// write `<hash>.incomplete` into the same cache.
+fn is_partial_or_lock(name: &str) -> bool {
+    [".lock", ".part", ".incomplete"]
+        .iter()
+        .any(|suffix| name.ends_with(suffix))
+}
+
+/// Remove stale `.lock` files and leftover partial downloads from the HF cache
 /// `blobs/` directory for a model.
 ///
 /// The HF hub client creates `.lock` files during download. If a download is
@@ -314,7 +323,7 @@ pub fn clean_stale_lock_files(model_id: &str) {
         let blobs_dir = cache_path.join("blobs");
         if blobs_dir.is_dir() {
             // Collect the names of complete blobs (no extension) so we can
-            // decide whether a `.part` file is stale.
+            // decide whether a partial file is stale.
             let complete_blobs: Vec<String> = fs::read_dir(&blobs_dir)
                 .into_iter()
                 .flatten()
@@ -341,27 +350,31 @@ pub fn clean_stale_lock_files(model_id: &str) {
                                 warn!("Failed to remove lock file {}: {}", path.display(), e);
                             }
                         }
-                        Some("part") => {
-                            // A `.part` file is a partial download left by hf-hub.
+                        Some("part" | "incomplete") => {
+                            // A partial download left by hf-hub.
                             // If the corresponding complete blob exists (same name
-                            // without `.part`), the partial file is stale and
+                            // without the extension), the partial file is stale and
                             // causes hf-hub to issue a spurious Range-resume
                             // download instead of using the complete blob.
                             let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
                             if complete_blobs.iter().any(|b| b == stem) {
                                 let part_size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                                 info!(
-                                    "Removing stale .part file ({} bytes, complete blob exists): {}",
+                                    "Removing stale partial file ({} bytes, complete blob exists): {}",
                                     part_size,
                                     path.display()
                                 );
                                 if let Err(e) = fs::remove_file(&path) {
-                                    warn!("Failed to remove .part file {}: {}", path.display(), e);
+                                    warn!(
+                                        "Failed to remove partial file {}: {}",
+                                        path.display(),
+                                        e
+                                    );
                                 }
                             } else {
                                 let part_size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                                 debug!(
-                                    "Keeping .part file ({} bytes, no complete blob yet): {}",
+                                    "Keeping partial file ({} bytes, no complete blob yet): {}",
                                     part_size,
                                     path.display()
                                 );
@@ -379,7 +392,7 @@ pub fn clean_stale_lock_files(model_id: &str) {
 ///
 /// This is called before model load so the developer can see exactly what's
 /// present in the cache, whether `refs/main` resolves, whether symlinks are
-/// intact, and whether any `.part` files are left over from interrupted
+/// intact, and whether any partial files are left over from interrupted
 /// downloads.
 pub fn diagnose_hf_cache(model_id: &str) {
     let cache_path = match model_cache_path(model_id) {
@@ -445,7 +458,7 @@ pub fn diagnose_hf_cache(model_id: &str) {
                 let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                 let kind = if name.ends_with(".lock") {
                     "LOCK"
-                } else if name.ends_with(".part") {
+                } else if name.ends_with(".part") || name.ends_with(".incomplete") {
                     "PART (incomplete)"
                 } else {
                     "blob"
@@ -543,13 +556,13 @@ pub fn repair_hf_cache_symlinks(model_id: &str) {
         return;
     }
 
-    // Collect blob filenames (excluding .lock files) for lookup.
+    // Collect blob filenames (excluding locks and partial downloads) for lookup.
     let blob_names: Vec<String> = match fs::read_dir(&blobs_dir) {
         Ok(entries) => entries
             .flatten()
             .filter_map(|e| {
                 let name = e.file_name().to_string_lossy().to_string();
-                if name.ends_with(".lock") {
+                if is_partial_or_lock(&name) {
                     None
                 } else if e.path().is_file() {
                     Some(name)
@@ -699,7 +712,7 @@ pub fn ensure_snapshot_entries(model_id: &str, expected_files: &[&str]) {
             .flatten()
             .filter_map(|e| {
                 let name = e.file_name().to_string_lossy().to_string();
-                if name.ends_with(".lock") || name.ends_with(".part") {
+                if is_partial_or_lock(&name) {
                     return None;
                 }
                 let meta = e.metadata().ok()?;
