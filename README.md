@@ -36,6 +36,26 @@ selection or GGUF export before writing app code, use [Onde CLI](https://github.
 cargo add onde
 ```
 
+A Rust app for iPhone, iPad or Apple TV also needs `fp16` turned on, or the build fails with
+`instruction requires: fullfp16`. Add this to your project's `.cargo/config.toml`:
+
+```toml
+[target.aarch64-apple-ios]
+rustflags = ["-C", "target-feature=+fp16"]
+
+[target.aarch64-apple-ios-sim]
+rustflags = ["-C", "target-feature=+fp16"]
+
+[target.aarch64-apple-tvos]
+rustflags = ["-C", "target-feature=+fp16"]
+
+[target.aarch64-apple-tvos-sim]
+rustflags = ["-C", "target-feature=+fp16"]
+
+[target.x86_64-apple-tvos]
+rustflags = ["-C", "target-feature=+fp16"]
+```
+
 For the other platforms use the package linked above: [Swift](https://github.com/ondeinference/onde-swift),
 [Kotlin Multiplatform](https://central.sonatype.com/artifact/com.ondeinference/onde-inference),
 [Flutter](https://pub.dev/packages/onde_inference),
