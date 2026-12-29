@@ -60,6 +60,8 @@ pub mod engine;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ffi;
 pub mod models;
+#[cfg(onde_native)]
+mod streaming;
 #[cfg(any(onde_web, test))]
 #[cfg_attr(not(onde_web), allow(dead_code))]
 pub(crate) mod text;
@@ -78,6 +80,7 @@ pub use types::{
     ChatRole,
     // Tool calling
     ChatTurn,
+    CompletionDelta,
     CompletionResult,
     EngineInfo,
     EngineStatus,

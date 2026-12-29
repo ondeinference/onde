@@ -541,6 +541,16 @@ pub enum ChatTurn {
     },
 }
 
+/// A piece of a turn from
+/// [`ChatEngine::complete_streaming`](super::ChatEngine::complete_streaming) (Rust-only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompletionDelta<'a> {
+    /// More of the model's reasoning.
+    Reasoning(&'a str),
+    /// More of the reply.
+    Text(&'a str),
+}
+
 /// Result of [`ChatEngine::complete`](super::ChatEngine::complete) (Rust-only).
 #[derive(Debug, Clone)]
 pub struct CompletionResult {

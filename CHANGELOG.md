@@ -1,3 +1,7 @@
+## Unreleased
+
+* New: `ChatEngine::complete_streaming` runs a turn with tools like `complete`, and hands each piece of thinking and reply text to a callback as the model writes it. It returns the same `CompletionResult`. The new `CompletionDelta` enum says which of the two a piece is. Dropping the future stops the turn. The web (wasm) engine does not have it yet.
+
 ## 1.9.0
 
 The inference engine is synced with upstream mistral.rs (`onde-mistralrs` 0.10.0). The public API is unchanged.
