@@ -48,7 +48,7 @@ pub struct InvalidEndpoint;
 
 impl std::fmt::Display for InvalidEndpoint {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("the Hub address must be an https URL")
+        f.write_str("the Hub address must be an https URL (http is allowed on localhost)")
     }
 }
 
