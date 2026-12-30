@@ -3,8 +3,8 @@
 
 //! Browser model store for `wasm32-unknown-unknown`.
 //!
-//! Model files come from `https://huggingface.co/<repo>/resolve/main/<file>`
-//! (Hugging Face serves CORS) and are kept in the Cache Storage API under
+//! Model files come from `<hub>/<repo>/resolve/main/<file>`, Hugging Face by
+//! default (another Hub has to serve CORS as it does), and are kept in the Cache Storage API under
 //! [`CACHE_NAME`]. Cache Storage works from a window and from a worker, needs
 //! no origin-private-file-system handles, and survives reloads, so a model is
 //! downloaded once per browser profile.
@@ -23,14 +23,13 @@ use crate::inference::types::{GgufModelConfig, InferenceError};
 /// Name of the Cache Storage bucket that holds downloaded model files.
 pub const CACHE_NAME: &str = "onde-models-v1";
 
-const HF_BASE: &str = "https://huggingface.co";
-
 /// The tokenizer file fetched from `GgufModelConfig::tok_model_id`.
 pub(crate) const TOKENIZER_FILE: &str = "tokenizer.json";
 
-/// The Hugging Face URL a repository file is fetched from (and cached under).
+/// The Hub URL a repository file is fetched from (and cached under). See
+/// [`crate::set_hub_endpoint`].
 pub fn model_url(repo: &str, file: &str) -> String {
-    format!("{HF_BASE}/{repo}/resolve/main/{file}")
+    format!("{}/{repo}/resolve/main/{file}", crate::hub::endpoint())
 }
 
 /// Download every file `config` needs into the cache, reporting progress.
