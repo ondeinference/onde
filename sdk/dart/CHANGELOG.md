@@ -1,3 +1,7 @@
+## 1.10.0
+
+- Version aligned with the Rust core. No API change.
+
 ## 1.9.0
 
 - The inference engine is synced with upstream mistral.rs. No API change.
