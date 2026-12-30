@@ -90,6 +90,7 @@ pub use types::{
     IsqModelConfig,
     SamplingConfig,
     StreamChunk,
+    StreamOptions,
     ToolAwareResult,
     ToolCallInfo,
     ToolCallRequest,
