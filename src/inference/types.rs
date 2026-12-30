@@ -541,6 +541,36 @@ pub enum ChatTurn {
     },
 }
 
+/// A piece of a turn from
+/// [`ChatEngine::complete_streaming`](super::ChatEngine::complete_streaming) (Rust-only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompletionDelta<'a> {
+    /// More of the model's reasoning.
+    Reasoning(&'a str),
+    /// More of the reply.
+    Text(&'a str),
+}
+
+/// How [`ChatEngine::complete_streaming`](super::ChatEngine::complete_streaming)
+/// treats a model that thinks before it answers (Rust-only). The default leaves
+/// both to the model.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StreamOptions {
+    /// Turn thinking on or off, for models whose chat template has the switch
+    /// (Qwen3 does). `None` leaves the template's default.
+    pub thinking: Option<bool>,
+    /// Stop the turn once it has thought for this many tokens. The result then
+    /// has the reasoning so far, no reply, and the finish reason
+    /// [`REASONING_LIMIT`](Self::REASONING_LIMIT).
+    pub max_reasoning_tokens: Option<u64>,
+}
+
+impl StreamOptions {
+    /// The finish reason of a turn stopped by
+    /// [`max_reasoning_tokens`](Self::max_reasoning_tokens).
+    pub const REASONING_LIMIT: &'static str = "reasoning_limit";
+}
+
 /// Result of [`ChatEngine::complete`](super::ChatEngine::complete) (Rust-only).
 #[derive(Debug, Clone)]
 pub struct CompletionResult {

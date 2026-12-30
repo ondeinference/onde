@@ -1,3 +1,8 @@
+## Unreleased
+
+* Fixed: a tool call that a small Qwen model wrote with a wrong closing tag reached the reply as text, and the model could go on writing until the token limit. `complete` and `complete_streaming` now read it as a tool call, and `complete_streaming` stops the turn there.
+* New: `ChatEngine::complete_streaming` runs a turn with tools like `complete`, and hands each piece of thinking and reply text to a callback as the model writes it. It returns the same `CompletionResult`. The new `CompletionDelta` enum says which of the two a piece is. Dropping the future stops the turn. The web (wasm) engine does not have it yet. Its `StreamOptions` argument can turn a Qwen3 model's thinking on or off, and can stop a turn after a number of thinking tokens, with the finish reason `reasoning_limit`.
+
 ## 1.9.0
 
 The inference engine is synced with upstream mistral.rs (`onde-mistralrs` 0.10.0). The public API is unchanged.
