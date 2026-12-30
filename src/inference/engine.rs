@@ -66,6 +66,8 @@ use std::sync::Arc;
 #[cfg(onde_native)]
 use tokio::sync::Mutex;
 
+#[cfg(onde_native)]
+use super::streaming::{broken_call_stops, recover_tool_call, ReasoningBudget, StreamSplitter};
 use super::types::*;
 
 // ── Platform-gated mistralrs imports ─────────────────────────────────────────
@@ -178,6 +180,45 @@ fn generated(usage: &mistralrs::Usage) -> (u64, u64) {
 }
 
 /// Report a reply that arrives all at once, so it has no time to first token.
+/// Counts a streamed reply once. Dropping it before [`done`](Self::done) means
+/// the caller gave up on the turn, which counts as cancelled.
+#[cfg(onde_native)]
+struct StreamedReport {
+    report: Option<ReplyReport>,
+    started: std::time::Instant,
+    ttft_ms: Option<u64>,
+}
+
+#[cfg(onde_native)]
+impl StreamedReport {
+    fn new(report: ReplyReport) -> Self {
+        Self {
+            report: Some(report),
+            started: std::time::Instant::now(),
+            ttft_ms: None,
+        }
+    }
+
+    fn first_token(&mut self) {
+        let started = self.started;
+        self.ttft_ms
+            .get_or_insert_with(|| started.elapsed().as_millis() as u64);
+    }
+
+    fn done(&mut self, status: crate::pulse::Status, tokens: Option<(u64, u64)>) {
+        if let Some(report) = self.report.take() {
+            report.finish(self.started.elapsed(), self.ttft_ms, status, tokens);
+        }
+    }
+}
+
+#[cfg(onde_native)]
+impl Drop for StreamedReport {
+    fn drop(&mut self) {
+        self.done(crate::pulse::Status::Cancelled, None);
+    }
+}
+
 #[cfg(onde_native)]
 fn finish_blocking<E>(
     report: ReplyReport,
@@ -1517,7 +1558,16 @@ impl ChatEngine {
             .clone()
             .filter(|r| !r.trim().is_empty())
             .or(inline_reasoning);
-        let tool_calls = parse_tool_calls(choice);
+        let mut tool_calls = parse_tool_calls(choice);
+        let mut text = text;
+        let mut finish_reason = choice.finish_reason.clone();
+        let recovered = (tool_calls.is_empty() && finish_reason != "length")
+            .then(|| recover_tool_call(&text, tools));
+        if let Some(call) = recovered.flatten() {
+            tool_calls.push(recovered_request(call));
+            text.clear();
+            finish_reason = "tool_calls".into();
+        }
 
         log::info!(
             "ChatEngine: complete END — {} — tool_calls: {} — reply: \"{}\"",
@@ -1530,9 +1580,147 @@ impl ChatEngine {
             text,
             reasoning,
             tool_calls,
-            finish_reason: choice.finish_reason.clone(),
+            finish_reason,
             prompt_tokens: response.usage.prompt_tokens,
             completion_tokens: response.usage.completion_tokens,
+            duration_secs: elapsed.as_secs_f64(),
+        })
+    }
+
+    /// Like [`complete`](Self::complete), but hands the reasoning and the reply
+    /// to `on_delta` while the model writes them.
+    ///
+    /// The result is the same as `complete`'s, and the deltas of each kind add up
+    /// to its [`reasoning`](CompletionResult::reasoning) and
+    /// [`text`](CompletionResult::text). Tool calls arrive only in the result.
+    /// With tools offered, the model's output is held back while it could still
+    /// be the start of a tool call.
+    ///
+    /// Drop the future to stop the turn.
+    pub async fn complete_streaming(
+        &self,
+        turns: Vec<ChatTurn>,
+        tools: &[ToolDefinition],
+        sampling: Option<SamplingConfig>,
+        options: StreamOptions,
+        mut on_delta: impl FnMut(CompletionDelta<'_>),
+    ) -> Result<CompletionResult, InferenceError> {
+        let (model, request, report) = {
+            let guard = self.inner.lock().await;
+            let loaded = guard.as_ref().ok_or(InferenceError::NoModelLoaded)?;
+            let sampling = sampling.as_ref().unwrap_or(&loaded.sampling);
+            let report = self.reply_report(&loaded.config);
+            let mut request = build_turns_request(&turns, tools, sampling);
+            if let Some(thinking) = options.thinking {
+                request = request.enable_thinking(thinking);
+            }
+            (loaded.model.clone(), request, report)
+        };
+
+        log::info!(
+            "ChatEngine: complete_streaming START — {} turns, {} tools",
+            turns.len(),
+            tools.len()
+        );
+        let failed = |reason: String| InferenceError::Inference { reason };
+        let mut report = StreamedReport::new(report);
+        let mut stream = match model.stream_chat_request(request).await {
+            Ok(stream) => stream,
+            Err(e) => {
+                report.done(crate::pulse::Status::Error, None);
+                return Err(failed(e.to_string()));
+            }
+        };
+
+        let mut splitter = StreamSplitter::new(tools);
+        let mut written = 0;
+        let mut calls = Vec::new();
+        let mut finish_reason = None;
+        let mut usage = None;
+        let mut error = None;
+        let mut budget = ReasoningBudget::new(options.max_reasoning_tokens);
+        while let Some(response) = stream.next().await {
+            match response {
+                mistralrs::Response::Chunk(chunk) => {
+                    usage = chunk.usage.or(usage);
+                    let Some(choice) = chunk.choices.into_iter().next() else {
+                        continue;
+                    };
+                    let delta = choice.delta;
+                    written += 1;
+                    let mut thought = false;
+                    if let Some(piece) = delta.reasoning_content.filter(|p| !p.is_empty()) {
+                        report.first_token();
+                        splitter.reasoning(&piece, &mut on_delta);
+                        thought = true;
+                    }
+                    if let Some(piece) = delta.content.filter(|p| !p.is_empty()) {
+                        report.first_token();
+                        splitter.content(&piece, &mut on_delta);
+                        thought |= splitter.inside_think();
+                    }
+                    if let Some(new_calls) = delta.tool_calls {
+                        report.first_token();
+                        calls.extend(new_calls);
+                    }
+                    finish_reason = choice.finish_reason.or(finish_reason);
+                    // Dropping the stream below stops the model.
+                    if thought && finish_reason.is_none() && budget.spend() {
+                        finish_reason = Some(StreamOptions::REASONING_LIMIT.to_string());
+                        break;
+                    }
+                }
+                mistralrs::Response::InternalError(e) | mistralrs::Response::ValidationError(e) => {
+                    error = Some(e.to_string());
+                    break;
+                }
+                mistralrs::Response::ModelError(message, _) => {
+                    error = Some(message);
+                    break;
+                }
+                _ => {
+                    error = Some("the model sent an unexpected response".into());
+                    break;
+                }
+            }
+        }
+
+        drop(stream);
+        let tokens = usage.as_ref().map(generated);
+        // Without a finish reason the stream was cut off.
+        let finish_reason = match (error, finish_reason) {
+            (None, Some(reason)) => reason,
+            (error, _) => {
+                report.done(crate::pulse::Status::Error, tokens);
+                let reason = error.unwrap_or_else(|| "the model stopped early".into());
+                return Err(failed(reason));
+            }
+        };
+        report.done(crate::pulse::Status::Success, tokens);
+
+        let (text, reasoning, recovered) =
+            splitter.finish(finish_reason == "length", &mut on_delta);
+        let mut tool_calls = tool_call_requests(&calls);
+        let mut finish_reason = finish_reason;
+        if let Some(call) = recovered.filter(|_| tool_calls.is_empty()) {
+            tool_calls.push(recovered_request(call));
+            finish_reason = "tool_calls".into();
+        }
+        let elapsed = report.started.elapsed();
+        log::info!(
+            "ChatEngine: complete_streaming END — {} — tool_calls: {} — reply: \"{}\"",
+            format_duration(elapsed),
+            tool_calls.len(),
+            truncate_for_log(&text, 100)
+        );
+
+        Ok(CompletionResult {
+            text,
+            reasoning,
+            tool_calls,
+            finish_reason,
+            prompt_tokens: usage.as_ref().map_or(0, |u| u.prompt_tokens),
+            completion_tokens: usage.as_ref().map_or(written, |u| u.completion_tokens),
             duration_secs: elapsed.as_secs_f64(),
         })
     }
@@ -1893,7 +2081,11 @@ fn build_turns_request(
 ) -> RequestBuilder {
     let req = apply_sampling(RequestBuilder::new(), sampling);
     let history: Vec<HistoryEntry> = turns.iter().cloned().map(HistoryEntry::from).collect();
-    let req = replay_history_with_tools(req, &history);
+    let mut req = replay_history_with_tools(req, &history);
+    let stops = broken_call_stops(tools);
+    if !stops.is_empty() {
+        req = req.set_sampler_stop_toks(mistralrs::StopTokens::Seqs(stops));
+    }
     attach_tools(req, tools)
 }
 
@@ -1989,33 +2181,49 @@ fn parse_tool_calls(choice: &mistralrs::Choice) -> Vec<ToolCallRequest> {
     choice
         .message
         .tool_calls
-        .as_ref()
-        .map(|tcs| {
-            tcs.iter()
-                .enumerate()
-                .map(|(i, tc)| {
-                    let id = if tc.id.is_empty() {
-                        log::warn!("tool call at index {i} has empty id — generating fallback");
-                        format!("call_{i}")
-                    } else {
-                        tc.id.clone()
-                    };
-                    if serde_json::from_str::<serde_json::Value>(&tc.function.arguments).is_err() {
-                        log::warn!(
-                            "tool call '{}' has malformed arguments JSON: {}",
-                            tc.function.name,
-                            tc.function.arguments.chars().take(200).collect::<String>()
-                        );
-                    }
-                    ToolCallRequest {
-                        id,
-                        function_name: tc.function.name.clone(),
-                        arguments: tc.function.arguments.clone(),
-                    }
-                })
-                .collect()
-        })
+        .as_deref()
+        .map(tool_call_requests)
         .unwrap_or_default()
+}
+
+/// A call read out of the reply text, with an id of its own.
+#[cfg(onde_native)]
+fn recovered_request((function_name, arguments): (String, String)) -> ToolCallRequest {
+    log::warn!("tool call '{function_name}' arrived as reply text");
+    ToolCallRequest {
+        id: format!("call_{}", uuid::Uuid::new_v4().simple()),
+        function_name,
+        arguments,
+    }
+}
+
+/// The tool calls the model asked for, each with an id.
+#[cfg(onde_native)]
+fn tool_call_requests(calls: &[ToolCallResponse]) -> Vec<ToolCallRequest> {
+    calls
+        .iter()
+        .enumerate()
+        .map(|(i, tc)| {
+            let id = if tc.id.is_empty() {
+                log::warn!("tool call at index {i} has empty id — generating fallback");
+                format!("call_{i}")
+            } else {
+                tc.id.clone()
+            };
+            if serde_json::from_str::<serde_json::Value>(&tc.function.arguments).is_err() {
+                log::warn!(
+                    "tool call '{}' has malformed arguments JSON: {}",
+                    tc.function.name,
+                    tc.function.arguments.chars().take(200).collect::<String>()
+                );
+            }
+            ToolCallRequest {
+                id,
+                function_name: tc.function.name.clone(),
+                arguments: tc.function.arguments.clone(),
+            }
+        })
+        .collect()
 }
 
 /// Apply a [`SamplingConfig`] to a [`RequestBuilder`].
@@ -2233,6 +2441,17 @@ impl ChatEngine {
         _turns: Vec<ChatTurn>,
         _tools: &[ToolDefinition],
         _sampling: Option<SamplingConfig>,
+    ) -> Result<CompletionResult, InferenceError> {
+        Err(unsupported())
+    }
+
+    pub async fn complete_streaming(
+        &self,
+        _turns: Vec<ChatTurn>,
+        _tools: &[ToolDefinition],
+        _sampling: Option<SamplingConfig>,
+        _options: StreamOptions,
+        _on_delta: impl FnMut(CompletionDelta<'_>),
     ) -> Result<CompletionResult, InferenceError> {
         Err(unsupported())
     }

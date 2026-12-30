@@ -1,3 +1,7 @@
+## 1.10.0
+
+- Version aligned with the Rust core. No API change.
+
 ## 1.9.0
 
 - No changes to this SDK. The browser engine does not use mistral.rs.
