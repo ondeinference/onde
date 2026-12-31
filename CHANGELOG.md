@@ -3,6 +3,7 @@
 * New: `load_assigned_model` runs a pinned version. It downloads the assigned file from its own Hub, at the assigned commit, and loads it only if its SHA-256 matches. Offline, or when a new version fails its download, check or load, it keeps the last version that worked. An app can now use a model hosted outside Hugging Face, and a public model needs no app secret.
 * The app secret is sent in a header instead of the URL.
 * New: `load_assigned_model_or` takes the model to load when an app has none assigned, in place of the platform default.
+* A pinned version that the Hugging Face cache already holds is not downloaded again.
 
 * New: `set_hub_endpoint` downloads models from another Hub that serves the Hugging Face API, on native and web. The address must be https, or http on localhost. A Hugging Face token found on the device is sent with downloads, so only name a Hub you trust with it. Native builds already honoured `HF_ENDPOINT`. The `@ondeinference/web` npm package does not have this yet.
 

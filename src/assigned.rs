@@ -196,6 +196,11 @@ impl Store {
                 .map_err(|error| format!("Could not create a folder: {error}"))?;
         }
         let partial = folder.join(format!("{}.part", uuid::Uuid::new_v4()));
+        if self.take_from_cache(pinned, &partial).await {
+            fs::rename(&partial, &target)
+                .map_err(|error| format!("Could not keep the file: {error}"))?;
+            return Ok(folder);
+        }
         let result = self.download(pinned, url, token, &partial).await;
         if let Err(error) = result {
             let _ = fs::remove_file(&partial);
@@ -204,6 +209,43 @@ impl Store {
         fs::rename(&partial, &target)
             .map_err(|error| format!("Could not keep the file: {error}"))?;
         Ok(folder)
+    }
+
+    /// Put a copy the Hugging Face cache already holds at `partial`, so that
+    /// pinning the version a device already has downloads nothing. The cache
+    /// names a large file after its SHA-256, and the content is checked like a
+    /// download's. A hard link costs no space.
+    async fn take_from_cache(&self, pinned: &PinnedFile, partial: &Path) -> bool {
+        let Some(cache) = self.root.parent() else {
+            return false;
+        };
+        let expected = pinned.sha256.to_ascii_lowercase();
+        // Only a hash may become part of the path.
+        if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return false;
+        }
+        let blob = cache
+            .join(format!("models--{}", pinned.repo.replace('/', "--")))
+            .join("blobs")
+            .join(&expected);
+        let partial = partial.to_path_buf();
+        // Hashing gigabytes must not hold up the async runtime.
+        tokio::task::spawn_blocking(move || {
+            let Ok(blob) = fs::canonicalize(blob) else {
+                return false;
+            };
+            if fs::hard_link(&blob, &partial).is_err() && fs::copy(&blob, &partial).is_err() {
+                let _ = fs::remove_file(&partial);
+                return false;
+            }
+            let matches = hash_file(&partial).is_ok_and(|found| found == expected);
+            if !matches {
+                let _ = fs::remove_file(&partial);
+            }
+            matches
+        })
+        .await
+        .unwrap_or(false)
     }
 
     async fn download(
@@ -243,7 +285,7 @@ impl Store {
                 .map_err(|error| format!("Could not write: {error}"))?;
         }
 
-        let found: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        let found = hex(&hash.finalize());
         if !found.eq_ignore_ascii_case(&pinned.sha256) {
             return Err(format!(
                 "SHA-256 mismatch: the assigned version is {}, the download is {found}.",
@@ -321,6 +363,16 @@ impl Store {
     }
 }
 
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn hash_file(path: &Path) -> std::io::Result<String> {
+    let mut hash = Sha256::new();
+    std::io::copy(&mut fs::File::open(path)?, &mut hash)?;
+    Ok(hex(&hash.finalize()))
+}
+
 fn read_record(path: &Path) -> Option<PinnedFile> {
     serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
@@ -386,7 +438,46 @@ mod tests {
     }
 
     fn store() -> Store {
-        Store::new(std::env::temp_dir().join(format!("onde-assigned-{}", uuid::Uuid::new_v4())))
+        // Its own parent, which stands for the Hugging Face cache.
+        let cache = std::env::temp_dir().join(format!("onde-cache-{}", uuid::Uuid::new_v4()));
+        Store::new(cache.join("onde-assigned"))
+    }
+
+    /// What the Hugging Face cache would hold for `file`, with this content.
+    fn cache_blob(store: &Store, file: &PinnedFile, content: &[u8]) {
+        let blobs = store
+            .root
+            .parent()
+            .unwrap()
+            .join("models--org--model")
+            .join("blobs");
+        fs::create_dir_all(&blobs).unwrap();
+        fs::write(blobs.join(&file.sha256), content).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_file_the_cache_already_holds_is_not_downloaded() {
+        // Nothing listens here, so a download would fail.
+        let file = pinned("http://127.0.0.1:9", sha256(BYTES));
+        let store = store();
+        cache_blob(&store, &file, BYTES);
+
+        let folder = store.fetch(&file, None).await.unwrap();
+
+        assert_eq!(fs::read(folder.join(&file.file)).unwrap(), BYTES);
+    }
+
+    #[tokio::test]
+    async fn a_damaged_cache_copy_is_downloaded_instead() {
+        let (hub, sent) = serve("200 OK", BYTES);
+        let file = pinned(&hub, sha256(BYTES));
+        let store = store();
+        cache_blob(&store, &file, b"damaged");
+
+        let folder = store.fetch(&file, None).await.unwrap();
+
+        assert_eq!(fs::read(folder.join(&file.file)).unwrap(), BYTES);
+        assert!(sent.recv().is_ok());
     }
 
     #[tokio::test]
