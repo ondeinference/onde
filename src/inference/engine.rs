@@ -758,6 +758,30 @@ impl ChatEngine {
         system_prompt: Option<String>,
         sampling: Option<SamplingConfig>,
     ) -> Result<std::time::Duration, InferenceError> {
+        self.load_assigned_model_or(
+            environment,
+            onde_app_id,
+            onde_app_secret,
+            GgufModelConfig::platform_default(),
+            system_prompt,
+            sampling,
+        )
+        .await
+    }
+
+    /// [`Self::load_assigned_model`] with your own model for an app that has
+    /// none assigned, in place of [`GgufModelConfig::platform_default()`].
+    /// Use it when your app needs a model that can do something the default
+    /// cannot, such as calling your tools.
+    pub async fn load_assigned_model_or(
+        &self,
+        environment: smbcloud_gresiq_sdk::Environment,
+        onde_app_id: &str,
+        onde_app_secret: &str,
+        unassigned: GgufModelConfig,
+        system_prompt: Option<String>,
+        sampling: Option<SamplingConfig>,
+    ) -> Result<std::time::Duration, InferenceError> {
         use crate::assigned::{self, Answer, Store};
         use log::{error, info, warn};
 
@@ -782,14 +806,14 @@ impl ChatEngine {
             Answer::Assigned(assignment) => assignment,
             Answer::Nothing => {
                 warn!(
-                    "ChatEngine: no model assigned to Onde app {onde_app_id}; \
-                     loading platform default."
+                    "ChatEngine: no model assigned to Onde app {onde_app_id}; loading {}.",
+                    unassigned.display_name
                 );
                 if let Some(store) = &store {
                     store.forget(onde_app_id);
                 }
                 return self
-                    .load_gguf_model(GgufModelConfig::platform_default(), system_prompt, sampling)
+                    .load_gguf_model(unassigned, system_prompt, sampling)
                     .await;
             }
             Answer::Unreachable(reason) => {
@@ -810,10 +834,11 @@ impl ChatEngine {
         if hf_repo_id.is_empty() || gguf_file.is_empty() {
             warn!(
                 "ChatEngine: model_config response missing hf_repo_id or gguf_file; \
-                 loading platform default."
+                 loading {}.",
+                unassigned.display_name
             );
             return self
-                .load_gguf_model(GgufModelConfig::platform_default(), system_prompt, sampling)
+                .load_gguf_model(unassigned, system_prompt, sampling)
                 .await;
         }
 
@@ -2532,6 +2557,20 @@ impl ChatEngine {
         _environment: smbcloud_gresiq_sdk::Environment,
         _onde_app_id: &str,
         _onde_app_secret: &str,
+        _system_prompt: Option<String>,
+        _sampling: Option<SamplingConfig>,
+    ) -> Result<std::time::Duration, InferenceError> {
+        Err(unsupported())
+    }
+
+    /// Mirror of the real `load_assigned_model_or`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn load_assigned_model_or(
+        &self,
+        _environment: smbcloud_gresiq_sdk::Environment,
+        _onde_app_id: &str,
+        _onde_app_secret: &str,
+        _unassigned: super::GgufModelConfig,
         _system_prompt: Option<String>,
         _sampling: Option<SamplingConfig>,
     ) -> Result<std::time::Duration, InferenceError> {

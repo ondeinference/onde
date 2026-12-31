@@ -20,6 +20,9 @@ use {
 /// The only Hub a Hugging Face token is sent to.
 const HUGGING_FACE: &str = "https://huggingface.co";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the whole question may take. An app waits for the answer before it
+/// can load a model. Downloads have no such limit.
+const ASK_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// What the server says is assigned.
 #[derive(Debug, Default, Deserialize)]
@@ -72,7 +75,10 @@ pub(crate) async fn ask(base: &str, app_id: &str, app_secret: &str) -> Answer {
         Ok(client) => client,
         Err(error) => return Answer::Failed(error),
     };
-    let mut request = client.get(url).query(&[("app_id", app_id), ("hubs", "1")]);
+    let mut request = client
+        .get(url)
+        .timeout(ASK_TIMEOUT)
+        .query(&[("app_id", app_id), ("hubs", "1")]);
     if !app_secret.is_empty() {
         request = request.header("Authorization", format!("Bearer {app_id}:{app_secret}"));
     }
