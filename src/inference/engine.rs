@@ -746,6 +746,8 @@ impl ChatEngine {
     /// - HTTP 404 (no model assigned) → loads [`GgufModelConfig::platform_default()`].
     /// - Missing `hf_repo_id` or `gguf_file` in response → loads platform default.
     /// - No network or a server error → the last checked version, if there is one.
+    /// - An assigned version that fails its download, its hash check or the load
+    ///   → the last checked version, if there is one.
     /// - Anything else → returns [`InferenceError::ModelBuild`] so the caller
     ///   can apply its own fallback.
     pub async fn load_assigned_model(
@@ -824,23 +826,34 @@ impl ChatEngine {
                 pinned.repo, pinned.file, pinned.revision
             );
             let token = super::token::hf_token();
-            return match store.fetch(&pinned, token.as_deref()).await {
-                Ok(folder) => {
-                    let elapsed = self
-                        .load_pinned(pinned.clone(), folder, system_prompt, sampling)
-                        .await?;
-                    store.remember(onde_app_id, &pinned);
-                    Ok(elapsed)
-                }
-                Err(reason) => {
-                    let Some((previous, folder)) = last_checked() else {
-                        return Err(failed(reason));
-                    };
-                    error!("ChatEngine: {reason} Loading the last checked version.");
-                    self.load_pinned(previous, folder, system_prompt, sampling)
-                        .await
-                }
+            // A version that cannot be fetched, or does not load once fetched,
+            // must not leave the app without the one that was working.
+            let failure = match store.fetch(&pinned, token.as_deref()).await {
+                Ok(folder) => match self
+                    .load_pinned(
+                        pinned.clone(),
+                        folder,
+                        system_prompt.clone(),
+                        sampling.clone(),
+                    )
+                    .await
+                {
+                    Ok(elapsed) => {
+                        store.remember(onde_app_id, &pinned);
+                        return Ok(elapsed);
+                    }
+                    Err(error) => error,
+                },
+                Err(reason) => failed(reason),
             };
+            let Some((previous, folder)) = last_checked().filter(|(last, _)| *last != pinned)
+            else {
+                return Err(failure);
+            };
+            error!("ChatEngine: {failure} Loading the last checked version.");
+            return self
+                .load_pinned(previous, folder, system_prompt, sampling)
+                .await;
         }
 
         // Without a version there is no hash to check another Hub's file against.
