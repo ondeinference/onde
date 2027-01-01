@@ -1,3 +1,7 @@
+## 1.11.0
+
+- Version aligned with the Rust core. No API change.
+
 ## 1.10.0
 
 - Version aligned with the Rust core. No API change.
