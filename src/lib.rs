@@ -74,6 +74,9 @@
 //! println!("{}", result.text);
 //! ```
 
+#[cfg(onde_native)]
+mod assigned;
+
 #[cfg(not(target_arch = "wasm32"))]
 pub mod hf_cache;
 

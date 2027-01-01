@@ -54,7 +54,7 @@ impl std::fmt::Display for InvalidEndpoint {
 
 impl std::error::Error for InvalidEndpoint {}
 
-fn normalize(url: &str) -> Result<String, InvalidEndpoint> {
+pub(crate) fn normalize(url: &str) -> Result<String, InvalidEndpoint> {
     let url = url.trim().trim_end_matches('/');
     let (scheme, rest) = url.split_once("://").ok_or(InvalidEndpoint)?;
     let authority = rest.split('/').next().unwrap_or_default();

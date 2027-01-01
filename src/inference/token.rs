@@ -66,6 +66,26 @@ pub fn hf_token_source() -> TokenSource {
     }
 }
 
+/// The token [`hf_token_source`] would use, for a download made outside the
+/// engine.
+#[cfg(onde_native)]
+pub(crate) fn hf_token() -> Option<String> {
+    if let Some(token) = BUILD_TIME_HF_TOKEN.filter(|token| !token.is_empty()) {
+        return Some(token.to_string());
+    }
+    let path = std::env::var_os("HF_TOKEN_PATH")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HF_HOME")
+                .map(std::path::PathBuf::from)
+                .or_else(|| home::home_dir().map(|home| home.join(".cache").join("huggingface")))
+                .map(|hf_home| hf_home.join("token"))
+        })?;
+    let token = std::fs::read_to_string(path).ok()?;
+    let token = token.trim();
+    (!token.is_empty()).then(|| token.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

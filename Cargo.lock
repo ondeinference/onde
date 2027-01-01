@@ -3778,6 +3778,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha2",
  "smbcloud-gresiq-sdk",
  "sys-locale",
  "thiserror 2.0.20",
