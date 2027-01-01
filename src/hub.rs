@@ -42,6 +42,43 @@ pub(crate) fn endpoint() -> String {
         .unwrap_or_else(|| DEFAULT_ENDPOINT.to_string())
 }
 
+/// Tokens for Hubs other than Hugging Face, by normalized address.
+#[cfg(onde_native)]
+static TOKENS: std::sync::RwLock<std::collections::BTreeMap<String, String>> =
+    std::sync::RwLock::new(std::collections::BTreeMap::new());
+
+/// Send `token` when downloading an assigned model from the Hub at `url`, such
+/// as a private repository there. It is sent to that Hub and no other, and an
+/// empty token removes it. The Hugging Face token found on the device never
+/// leaves for another Hub, and this cannot replace it.
+///
+/// A token read from a file or the environment is yours to protect: do not
+/// build one into an app you ship.
+#[cfg(onde_native)]
+pub fn set_hub_token(url: &str, token: &str) -> Result<(), InvalidEndpoint> {
+    let hub = normalize(url)?;
+    let mut tokens = TOKENS
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if token.is_empty() {
+        tokens.remove(&hub);
+    } else {
+        tokens.insert(hub, token.to_string());
+    }
+    Ok(())
+}
+
+/// The token registered for the Hub at `url`.
+#[cfg(onde_native)]
+pub(crate) fn token_for(url: &str) -> Option<String> {
+    let hub = normalize(url).ok()?;
+    TOKENS
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&hub)
+        .cloned()
+}
+
 /// The address given to [`set_hub_endpoint`] was not usable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidEndpoint;
