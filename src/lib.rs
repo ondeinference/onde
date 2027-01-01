@@ -74,8 +74,14 @@
 //! println!("{}", result.text);
 //! ```
 
+#[cfg(onde_native)]
+mod assigned;
+
 #[cfg(not(target_arch = "wasm32"))]
 pub mod hf_cache;
+
+pub mod hub;
+pub use hub::set_hub_endpoint;
 
 pub mod inference;
 #[cfg(not(target_arch = "wasm32"))]

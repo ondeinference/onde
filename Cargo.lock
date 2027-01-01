@@ -3763,7 +3763,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "onde"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "anyhow",
  "cc",
@@ -3778,6 +3778,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha2",
  "smbcloud-gresiq-sdk",
  "sys-locale",
  "thiserror 2.0.20",
@@ -4138,7 +4139,7 @@ dependencies = [
 
 [[package]]
 name = "onde-react-native"
-version = "1.10.0"
+version = "1.11.0"
 dependencies = [
  "jni 0.21.1",
  "log",

@@ -281,6 +281,40 @@ pub struct ChatEngine {
     pulse_country: Option<String>,
 }
 
+/// The configuration of a model named by the server.
+#[cfg(onde_native)]
+fn assigned_config(
+    repo: &str,
+    file: &str,
+    name: Option<String>,
+    size_bytes: Option<i64>,
+) -> GgufModelConfig {
+    #[cfg(target_os = "android")]
+    let tok_model_id = super::models::tok_model_id_for_repo(repo).map(|s| s.to_string());
+    #[cfg(not(target_os = "android"))]
+    let tok_model_id: Option<String> = None;
+
+    let approx_memory = size_bytes
+        .map(|b| {
+            let gb = b as f64 / 1_073_741_824.0;
+            if gb >= 1.0 {
+                format!("~{:.2} GB", gb)
+            } else {
+                format!("~{} MB", b / 1_048_576)
+            }
+        })
+        .unwrap_or_else(|| "—".to_string());
+
+    GgufModelConfig {
+        model_id: repo.to_string(),
+        files: vec![file.to_string()],
+        tok_model_id,
+        display_name: name.unwrap_or_else(|| repo.to_string()),
+        approx_memory,
+        chat_template: None,
+    }
+}
+
 #[cfg(onde_native)]
 impl ChatEngine {
     // ── Construction ─────────────────────────────────────────────────────
@@ -349,6 +383,19 @@ impl ChatEngine {
         system_prompt: Option<String>,
         sampling: Option<SamplingConfig>,
     ) -> Result<std::time::Duration, InferenceError> {
+        self.load_gguf_from(config, None, system_prompt, sampling)
+            .await
+    }
+
+    /// [`Self::load_gguf_model`], reading the files from `folder` when given.
+    /// `config.model_id` still names the model.
+    async fn load_gguf_from(
+        &self,
+        config: GgufModelConfig,
+        folder: Option<std::path::PathBuf>,
+        system_prompt: Option<String>,
+        sampling: Option<SamplingConfig>,
+    ) -> Result<std::time::Duration, InferenceError> {
         use log::info;
         use std::time::Instant;
 
@@ -403,19 +450,26 @@ impl ChatEngine {
             );
         }
 
-        // Clean up stale HF cache artefacts before loading.
-        crate::hf_cache::clean_stale_lock_files(&config.model_id);
-        crate::hf_cache::repair_hf_cache_symlinks(&config.model_id);
+        if folder.is_none() {
+            // Clean up stale HF cache artefacts before loading.
+            crate::hf_cache::clean_stale_lock_files(&config.model_id);
+            crate::hf_cache::repair_hf_cache_symlinks(&config.model_id);
 
-        // If the blob was downloaded but the process was killed before hf-hub
-        // created the snapshot entry, hf-hub will re-download. Create the
-        // missing snapshot hard links so the cache hit succeeds.
-        let file_refs: Vec<&str> = config.files.iter().map(|s| s.as_str()).collect();
-        crate::hf_cache::ensure_snapshot_entries(&config.model_id, &file_refs);
+            // If the blob was downloaded but the process was killed before hf-hub
+            // created the snapshot entry, hf-hub will re-download. Create the
+            // missing snapshot hard links so the cache hit succeeds.
+            let file_refs: Vec<&str> = config.files.iter().map(|s| s.as_str()).collect();
+            crate::hf_cache::ensure_snapshot_entries(&config.model_id, &file_refs);
+        }
 
         let start = Instant::now();
 
-        let mut builder = GgufModelBuilder::new(&config.model_id, config.files.clone())
+        // mistral.rs takes a folder where it takes a repository id.
+        let source = folder.map_or_else(
+            || config.model_id.clone(),
+            |folder| folder.to_string_lossy().into_owned(),
+        );
+        let mut builder = GgufModelBuilder::new(source, config.files.clone())
             .with_token_source(super::token::hf_token_source())
             .with_logging();
 
@@ -680,12 +734,22 @@ impl ChatEngine {
     /// (the SDK credentials shown in the ondeinference.com dashboard).
     /// No end-user JWT is required — model assignment is an operator-level
     /// configuration that is independent of which user is currently signed in.
+    /// The secret may be empty for a public model.
+    ///
+    /// When the assignment names a version, exactly that file is downloaded
+    /// from its Hub, and it is loaded only if its SHA-256 matches. If the
+    /// server or the download cannot be used, the last version that passed
+    /// that check is loaded instead. A Hugging Face token is sent to
+    /// huggingface.co only.
     ///
     /// **Fallback behaviour:**
     /// - HTTP 404 (no model assigned) → loads [`GgufModelConfig::platform_default()`].
     /// - Missing `hf_repo_id` or `gguf_file` in response → loads platform default.
-    /// - Any HTTP or network error → returns [`InferenceError::ModelBuild`] so
-    ///   the caller can apply its own fallback.
+    /// - No network or a server error → the last checked version, if there is one.
+    /// - An assigned version that fails its download, its hash check or the load
+    ///   → the last checked version, if there is one.
+    /// - Anything else → returns [`InferenceError::ModelBuild`] so the caller
+    ///   can apply its own fallback.
     pub async fn load_assigned_model(
         &self,
         environment: smbcloud_gresiq_sdk::Environment,
@@ -694,103 +758,166 @@ impl ChatEngine {
         system_prompt: Option<String>,
         sampling: Option<SamplingConfig>,
     ) -> Result<std::time::Duration, InferenceError> {
-        use log::{info, warn};
-
-        #[derive(serde::Deserialize)]
-        struct ModelConfigResponse {
-            hf_repo_id: Option<String>,
-            gguf_file: Option<String>,
-            name: Option<String>,
-            approx_size_bytes: Option<i64>,
-        }
-
-        let url = format!(
-            "{}://{}/v1/client/onde_sdk/model_config?app_id={}&app_secret={}",
-            environment.api_protocol(),
-            environment.api_host(),
+        self.load_assigned_model_or(
+            environment,
             onde_app_id,
             onde_app_secret,
+            GgufModelConfig::platform_default(),
+            system_prompt,
+            sampling,
+        )
+        .await
+    }
+
+    /// [`Self::load_assigned_model`] with your own model for an app that has
+    /// none assigned, in place of [`GgufModelConfig::platform_default()`].
+    /// Use it when your app needs a model that can do something the default
+    /// cannot, such as calling your tools.
+    pub async fn load_assigned_model_or(
+        &self,
+        environment: smbcloud_gresiq_sdk::Environment,
+        onde_app_id: &str,
+        onde_app_secret: &str,
+        unassigned: GgufModelConfig,
+        system_prompt: Option<String>,
+        sampling: Option<SamplingConfig>,
+    ) -> Result<std::time::Duration, InferenceError> {
+        use crate::assigned::{self, Answer, Store};
+        use log::{error, info, warn};
+
+        let base = format!(
+            "{}://{}",
+            environment.api_protocol(),
+            environment.api_host()
         );
+        let answer = assigned::ask(&base, onde_app_id, onde_app_secret).await;
+        // On Apple mobile and Android this is inside `HF_HOME`, which the app sets.
+        let store =
+            crate::hf_cache::hf_cache_dir().map(|cache| Store::new(cache.join("onde-assigned")));
+        let last_checked = || {
+            let store = store.as_ref()?;
+            let pinned = store.recall(onde_app_id)?;
+            let folder = store.folder_of(&pinned);
+            Some((pinned, folder))
+        };
+        let failed = |reason: String| InferenceError::ModelBuild { reason };
 
-        let response = reqwest::Client::new()
-            .get(&url)
-            .header("Content-Type", "application/json")
-            .send()
-            .await
-            .map_err(|e| InferenceError::ModelBuild {
-                reason: format!("SDK model_config request failed: {e}"),
-            })?;
+        let assignment = match answer {
+            Answer::Assigned(assignment) => assignment,
+            Answer::Nothing => {
+                warn!(
+                    "ChatEngine: no model assigned to Onde app {onde_app_id}; loading {}.",
+                    unassigned.display_name
+                );
+                if let Some(store) = &store {
+                    store.forget(onde_app_id);
+                }
+                return self
+                    .load_gguf_model(unassigned, system_prompt, sampling)
+                    .await;
+            }
+            Answer::Unreachable(reason) => {
+                let Some((pinned, folder)) = last_checked() else {
+                    return Err(failed(reason));
+                };
+                warn!("ChatEngine: {reason}; loading the last checked version.");
+                return self
+                    .load_pinned(pinned, folder, system_prompt, sampling)
+                    .await;
+            }
+            Answer::Failed(reason) => return Err(failed(reason)),
+        };
 
-        if response.status().as_u16() == 404 {
-            warn!(
-                "ChatEngine: no model assigned to Onde app {onde_app_id};                  loading platform default."
-            );
-            return self
-                .load_gguf_model(GgufModelConfig::platform_default(), system_prompt, sampling)
-                .await;
-        }
-
-        if !response.status().is_success() {
-            return Err(InferenceError::ModelBuild {
-                reason: format!(
-                    "SDK model_config returned HTTP {}",
-                    response.status().as_u16()
-                ),
-            });
-        }
-
-        let resp: ModelConfigResponse =
-            response
-                .json()
-                .await
-                .map_err(|e| InferenceError::ModelBuild {
-                    reason: format!("Failed to parse model_config response: {e}"),
-                })?;
-
-        let hf_repo_id = resp.hf_repo_id.as_deref().unwrap_or_default();
-        let gguf_file = resp.gguf_file.as_deref().unwrap_or_default();
+        let hf_repo_id = assignment.hf_repo_id.as_deref().unwrap_or_default();
+        let gguf_file = assignment.gguf_file.as_deref().unwrap_or_default();
 
         if hf_repo_id.is_empty() || gguf_file.is_empty() {
             warn!(
-                "ChatEngine: model_config response missing hf_repo_id or gguf_file;                  loading platform default."
+                "ChatEngine: model_config response missing hf_repo_id or gguf_file; \
+                 loading {}.",
+                unassigned.display_name
             );
             return self
-                .load_gguf_model(GgufModelConfig::platform_default(), system_prompt, sampling)
+                .load_gguf_model(unassigned, system_prompt, sampling)
                 .await;
         }
 
-        #[cfg(target_os = "android")]
-        let tok_model_id = super::models::tok_model_id_for_repo(hf_repo_id).map(|s| s.to_string());
-        #[cfg(not(target_os = "android"))]
-        let tok_model_id: Option<String> = None;
+        if let Some(pinned) = assignment.pinned() {
+            let store = store
+                .as_ref()
+                .ok_or_else(|| failed("There is no folder to keep models in.".to_string()))?;
+            info!(
+                "ChatEngine: assigned {} / {} at {}",
+                pinned.repo, pinned.file, pinned.revision
+            );
+            let token = super::token::hf_token();
+            // A version that cannot be fetched, or does not load once fetched,
+            // must not leave the app without the one that was working.
+            let failure = match store.fetch(&pinned, token.as_deref()).await {
+                Ok(folder) => match self
+                    .load_pinned(
+                        pinned.clone(),
+                        folder,
+                        system_prompt.clone(),
+                        sampling.clone(),
+                    )
+                    .await
+                {
+                    Ok(elapsed) => {
+                        store.remember(onde_app_id, &pinned);
+                        return Ok(elapsed);
+                    }
+                    Err(error) => error,
+                },
+                Err(reason) => failed(reason),
+            };
+            let Some((previous, folder)) = last_checked().filter(|(last, _)| *last != pinned)
+            else {
+                return Err(failure);
+            };
+            error!("ChatEngine: {failure} Loading the last checked version.");
+            return self
+                .load_pinned(previous, folder, system_prompt, sampling)
+                .await;
+        }
 
-        let approx_memory = resp
-            .approx_size_bytes
-            .map(|b| {
-                let gb = b as f64 / 1_073_741_824.0;
-                if gb >= 1.0 {
-                    format!("~{:.2} GB", gb)
-                } else {
-                    format!("~{} MB", b / 1_048_576)
-                }
-            })
-            .unwrap_or_else(|| "—".to_string());
+        // Without a version there is no hash to check another Hub's file against.
+        if assignment.is_on_another_hub() {
+            return Err(failed(format!(
+                "{hf_repo_id} is on another Hub and its assignment names no version."
+            )));
+        }
 
+        let config = assigned_config(
+            hf_repo_id,
+            gguf_file,
+            assignment.name.clone(),
+            assignment.approx_size_bytes,
+        );
         info!(
             "ChatEngine: resolved SDK model assignment → {} / {} ({})",
-            hf_repo_id, gguf_file, approx_memory
+            hf_repo_id, gguf_file, config.approx_memory
         );
+        let elapsed = self
+            .load_gguf_model(config, system_prompt, sampling)
+            .await?;
+        // The app has moved on from any version it had.
+        if let Some(store) = &store {
+            store.forget(onde_app_id);
+        }
+        Ok(elapsed)
+    }
 
-        let config = GgufModelConfig {
-            model_id: hf_repo_id.to_string(),
-            files: vec![gguf_file.to_string()],
-            tok_model_id,
-            display_name: resp.name.unwrap_or_else(|| hf_repo_id.to_string()),
-            approx_memory,
-            chat_template: None,
-        };
-
-        self.load_gguf_model(config, system_prompt, sampling).await
+    async fn load_pinned(
+        &self,
+        pinned: crate::assigned::PinnedFile,
+        folder: std::path::PathBuf,
+        system_prompt: Option<String>,
+        sampling: Option<SamplingConfig>,
+    ) -> Result<std::time::Duration, InferenceError> {
+        let config = assigned_config(&pinned.repo, &pinned.file, pinned.name, pinned.size_bytes);
+        self.load_gguf_from(config, Some(folder), system_prompt, sampling)
+            .await
     }
 
     /// Load an ISQ (in-situ quantised) model into the engine.
@@ -2430,6 +2557,20 @@ impl ChatEngine {
         _environment: smbcloud_gresiq_sdk::Environment,
         _onde_app_id: &str,
         _onde_app_secret: &str,
+        _system_prompt: Option<String>,
+        _sampling: Option<SamplingConfig>,
+    ) -> Result<std::time::Duration, InferenceError> {
+        Err(unsupported())
+    }
+
+    /// Mirror of the real `load_assigned_model_or`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn load_assigned_model_or(
+        &self,
+        _environment: smbcloud_gresiq_sdk::Environment,
+        _onde_app_id: &str,
+        _onde_app_secret: &str,
+        _unassigned: super::GgufModelConfig,
         _system_prompt: Option<String>,
         _sampling: Option<SamplingConfig>,
     ) -> Result<std::time::Duration, InferenceError> {

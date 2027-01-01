@@ -143,7 +143,7 @@ const DOWNLOAD_COMPLETE_THRESHOLD: f64 = 0.99;
 /// `Library/Application Support/` container.  We create the directory if it
 /// doesn't exist yet so that first-run and freshly-installed apps work
 /// correctly.
-fn hf_cache_dir() -> Option<PathBuf> {
+pub(crate) fn hf_cache_dir() -> Option<PathBuf> {
     // 1. Explicit hub cache override
     if let Ok(cache) = std::env::var("HUGGINGFACE_HUB_CACHE") {
         let p = PathBuf::from(cache);

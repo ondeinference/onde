@@ -1,3 +1,9 @@
+## 1.11.0
+
+- `loadAssignedModel` runs the version pinned in the assignment. It loads the downloaded file only if its SHA-256 matches, and the model can be hosted outside Hugging Face.
+- When the device is offline, or a new version fails to download, verify or load, it loads the last version that worked.
+- The app secret is sent in a header instead of the URL. A public model needs no secret, so you can pass an empty string.
+
 ## 1.10.0
 
 - Version aligned with the Rust core. No API change.

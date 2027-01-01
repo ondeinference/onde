@@ -26,6 +26,7 @@ onde/
 ├── src/
 │   ├── lib.rs                    # Crate root — uniffi::setup_scaffolding!()
 │   ├── speech.rs             # SpeechTranscriber (feature `speech`, Apple Silicon macOS)
+│   ├── assigned.rs           # The app's assigned model: ask, download from its Hub, check SHA-256, keep for offline
 │   ├── hf_cache.rs               # HuggingFace Hub cache: list, download, delete, diagnose, repair
 │   └── inference/
 │       ├── mod.rs                # Module exports + top-level re-exports
