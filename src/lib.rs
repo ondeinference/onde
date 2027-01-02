@@ -82,6 +82,8 @@ pub mod hf_cache;
 
 pub mod hub;
 pub use hub::set_hub_endpoint;
+#[cfg(onde_native)]
+pub use hub::set_hub_token;
 
 pub mod inference;
 #[cfg(not(target_arch = "wasm32"))]

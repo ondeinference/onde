@@ -158,9 +158,13 @@ impl PinnedFile {
         Ok(url)
     }
 
-    /// `token`, if this file's Hub is one it may be sent to.
-    fn token_for<'a>(&self, token: Option<&'a str>) -> Option<&'a str> {
-        token.filter(|_| self.hub == HUGGING_FACE)
+    /// The token this file's download may carry: `hugging_face` for Hugging
+    /// Face, and for another Hub only what the app registered for it.
+    fn token_for(&self, hugging_face: Option<&str>) -> Option<String> {
+        if self.hub == HUGGING_FACE {
+            return hugging_face.map(str::to_string);
+        }
+        crate::hub::token_for(&self.hub)
     }
 }
 
@@ -517,10 +521,40 @@ mod tests {
         assert!(left.is_empty(), "{left:?}");
     }
 
+    #[tokio::test]
+    async fn a_registered_token_goes_to_its_own_hub_only() {
+        let (hub, sent) = serve("200 OK", BYTES);
+        let (other, other_sent) = serve("200 OK", BYTES);
+        crate::hub::set_hub_token(&format!("{hub}/"), "private-token").unwrap();
+
+        // Separate stores, so that neither request is answered from a kept file.
+        for hub in [&hub, &other] {
+            store()
+                .fetch(&pinned(hub, sha256(BYTES)), Some("hf_secret"))
+                .await
+                .unwrap();
+        }
+
+        let sent = sent.recv().unwrap();
+        assert!(
+            sent.contains("authorization: bearer private-token"),
+            "{sent}"
+        );
+        assert!(!sent.contains("hf_secret"), "{sent}");
+        let other_sent = other_sent.recv().unwrap();
+        assert!(!other_sent.contains("authorization"), "{other_sent}");
+
+        crate::hub::set_hub_token(&hub, "").unwrap();
+        assert_eq!(pinned(&hub, sha256(BYTES)).token_for(None), None);
+    }
+
     #[test]
     fn a_token_goes_to_hugging_face_only() {
         let token = Some("hf_secret");
-        assert_eq!(pinned(HUGGING_FACE, sha256(BYTES)).token_for(token), token);
+        assert_eq!(
+            pinned(HUGGING_FACE, sha256(BYTES)).token_for(token),
+            token.map(str::to_string)
+        );
         for hub in [
             "https://sigit.si",
             "https://huggingface.co.example.com",

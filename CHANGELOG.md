@@ -1,3 +1,7 @@
+## Unreleased
+
+* New: `set_hub_token` gives a token to downloads of an assigned version from another Hub, for example for a private repository. The token is sent to that Hub only. Rust only for now.
+
 ## 1.11.0
 
 An app can pin the exact model version it runs, and choose the Hub it downloads from.
